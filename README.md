@@ -1,4 +1,4 @@
-# Agent Helm
+# Helm Core
 
 A lightweight local hub for running and watching coding-agent sessions (Codex CLI, Claude Code) across many projects and profiles, with terminals in the browser, attention alerts, a shared skills bank and, later, a git workbench.
 
