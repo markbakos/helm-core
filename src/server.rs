@@ -1,11 +1,15 @@
 use axum::{
     Json, Router,
+    extract::{Query, State},
     http::{StatusCode, Uri, header},
-    response::{IntoResponse, Response},
+    middleware::{from_fn_with_state, map_response},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use rust_embed::RustEmbed;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+use crate::auth::{self, Guard};
 
 /// The built UI (`ui/dist`) is compiled into release binaries; debug builds read it from disk.
 #[derive(RustEmbed)]
@@ -19,8 +23,44 @@ struct Health {
     version: &'static str,
 }
 
-pub fn router() -> Router {
-    Router::new().route("/health", get(health)).fallback(ui)
+pub fn router(guard: Guard) -> Router {
+    let api = Router::new()
+        .route("/session", get(|| async { StatusCode::NO_CONTENT }))
+        .layer(from_fn_with_state(guard.clone(), auth::require_token));
+    Router::new()
+        .route("/health", get(health))
+        .route("/login", get(login))
+        .nest("/api", api)
+        .fallback(ui)
+        .layer(from_fn_with_state(guard.clone(), auth::check_request))
+        .layer(map_response(no_store))
+        .with_state(guard)
+}
+
+/// Responses can carry session state or the login cookie; keep them out of shared caches.
+async fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
+}
+
+#[derive(Deserialize)]
+struct Login {
+    token: String,
+}
+
+/// Exchanges the install token for an HttpOnly, same-site cookie, then drops it from the URL.
+async fn login(State(guard): State<Guard>, Query(login): Query<Login>) -> Response {
+    if !guard.token_matches(&login.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let cookie = format!(
+        "{}={}; HttpOnly; SameSite=Strict; Path=/",
+        auth::COOKIE,
+        login.token
+    );
+    ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
 }
 
 async fn health() -> Json<Health> {
@@ -55,19 +95,28 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    async fn get_path(path: &str) -> (StatusCode, String) {
-        let response = router()
-            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+    const TOKEN: &str = "test-token";
+
+    async fn send(
+        request: axum::http::request::Builder,
+    ) -> (StatusCode, axum::http::HeaderMap, String) {
+        let app = router(Guard::new(TOKEN.into(), 7777));
+        let response = app
+            .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
-        let status = response.status();
+        let (status, headers) = (response.status(), response.headers().clone());
         let body = response.into_body().collect().await.unwrap().to_bytes();
-        (status, String::from_utf8_lossy(&body).into_owned())
+        (status, headers, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    fn get_local(path: &str) -> axum::http::request::Builder {
+        Request::get(path).header(header::HOST, "127.0.0.1:7777")
     }
 
     #[tokio::test]
     async fn health_reports_name_and_version() {
-        let (status, body) = get_path("/health").await;
+        let (status, _, body) = send(get_local("/health")).await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains(env!("CARGO_PKG_VERSION")) && body.contains("helm-core"));
     }
@@ -75,8 +124,54 @@ mod tests {
     #[tokio::test]
     async fn missing_asset_is_not_found() {
         assert_eq!(
-            get_path("/assets/missing.js").await.0,
+            send(get_local("/assets/missing.js")).await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn foreign_host_is_rejected_even_for_public_routes() {
+        let request = Request::get("/health").header(header::HOST, "evil.example:7777");
+        assert_eq!(send(request).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn foreign_origin_is_rejected() {
+        let request = get_local("/health").header(header::ORIGIN, "http://evil.example");
+        assert_eq!(send(request).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn api_requires_the_token() {
+        assert_eq!(
+            send(get_local("/api/session")).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        let wrong = get_local("/api/session").header(header::AUTHORIZATION, "Bearer nope");
+        assert_eq!(send(wrong).await.0, StatusCode::UNAUTHORIZED);
+        let bearer =
+            get_local("/api/session").header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
+        assert_eq!(send(bearer).await.0, StatusCode::NO_CONTENT);
+        let cookie = get_local("/api/session")
+            .header(header::COOKIE, format!("x=1; {}={TOKEN}", auth::COOKIE));
+        assert_eq!(send(cookie).await.0, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn login_sets_a_strict_http_only_cookie_for_the_right_token_only() {
+        let (status, headers, _) = send(get_local(&format!("/login?token={TOKEN}"))).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        assert_eq!(
+            send(get_local("/login?token=wrong")).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn responses_are_not_cached() {
+        let (_, headers, _) = send(get_local("/health")).await;
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
     }
 }
