@@ -9,7 +9,10 @@ use axum::{
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{self, Guard};
+use crate::{
+    api::{self, AppState},
+    auth,
+};
 
 /// The built UI (`ui/dist`) is compiled into release binaries; debug builds read it from disk.
 #[derive(RustEmbed)]
@@ -23,18 +26,15 @@ struct Health {
     version: &'static str,
 }
 
-pub fn router(guard: Guard) -> Router {
-    let api = Router::new()
-        .route("/session", get(|| async { StatusCode::NO_CONTENT }))
-        .layer(from_fn_with_state(guard.clone(), auth::require_token));
+pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/login", get(login))
-        .nest("/api", api)
+        .nest("/api", api::router(&state))
         .fallback(ui)
-        .layer(from_fn_with_state(guard.clone(), auth::check_request))
+        .layer(from_fn_with_state(state.guard.clone(), auth::check_request))
         .layer(map_response(no_store))
-        .with_state(guard)
+        .with_state(state)
 }
 
 /// Responses can carry session state or the login cookie; keep them out of shared caches.
@@ -51,8 +51,8 @@ struct Login {
 }
 
 /// Exchanges the install token for an HttpOnly, same-site cookie, then drops it from the URL.
-async fn login(State(guard): State<Guard>, Query(login): Query<Login>) -> Response {
-    if !guard.token_matches(&login.token) {
+async fn login(State(state): State<AppState>, Query(login): Query<Login>) -> Response {
+    if !state.guard.token_matches(&login.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let cookie = format!(
@@ -97,10 +97,26 @@ mod tests {
 
     const TOKEN: &str = "test-token";
 
+    fn test_state() -> AppState {
+        let data_dir =
+            std::env::temp_dir().join(format!("helm-core-server-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        AppState {
+            guard: auth::Guard::new(TOKEN.into(), 7777),
+            store: std::sync::Arc::new(
+                crate::store::Store::load(&data_dir, data_dir.clone()).unwrap(),
+            ),
+            sessions: crate::sessions::Manager::load(&data_dir).unwrap(),
+            exe: "helm-core".into(),
+            port: 7777,
+            data_dir,
+        }
+    }
+
     async fn send(
         request: axum::http::request::Builder,
     ) -> (StatusCode, axum::http::HeaderMap, String) {
-        let app = router(Guard::new(TOKEN.into(), 7777));
+        let app = router(test_state());
         let response = app
             .oneshot(request.body(Body::empty()).unwrap())
             .await

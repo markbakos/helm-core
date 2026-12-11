@@ -67,6 +67,13 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
+/// `bytes` random bytes as lowercase hex. Randomness failing is not recoverable for a security token.
+pub fn random_hex(bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).expect("operating system randomness is unavailable");
+    buf.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Reads the install token, creating it (owner-only permissions) on first start.
 pub fn load_or_create_token(data_dir: &Path) -> anyhow::Result<String> {
     let path = data_dir.join(TOKEN_FILE);

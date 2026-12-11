@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Projects and profiles stored in an editable `config.toml`; profiles are any folder plus a tool (Claude Code or Codex), discovered from usual locations or added by path.
+- Agent sessions in daemon-owned terminals: start new, continue the last, or open the tool's own session picker; output replay for reattaching; sessions are remembered across daemon restarts and shown as stopped until resumed.
+- Session state (working, needs you, done, idle, stopped) from per-launch Claude Code hooks and Codex notify, plus a quiet-terminal guess for Codex approvals; sub-agent tracking for Claude Code.
+- Desktop notifications (Linux `notify-send`, macOS `osascript`) with a global switch and per-project mute.
+
 - Daemon skeleton: loopback-only server, `/health` endpoint, and the web UI embedded in release binaries.
 - Separate default port and data directory for development (debug) and release builds.
 - Placeholder React/TypeScript UI that reports daemon status and whether the browser is signed in.
