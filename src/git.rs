@@ -114,6 +114,8 @@ pub struct Status {
     pub ahead: u32,
     pub behind: u32,
     pub changes: Vec<Change>,
+    /// The repository has no remote at all, so nothing can be pushed or pulled.
+    pub no_remote: bool,
     /// Commits that exist only here: ahead of the upstream, or on no remote when there is no upstream.
     pub unpushed: Vec<Commit>,
 }
@@ -269,9 +271,12 @@ pub async fn status(repo: &Path) -> Result<Status, ApiError> {
         ));
     }
     let parsed = parse_status(&raw.stdout);
+    let no_remote =
+        parsed.upstream.is_none() && must(repo, &["remote"], READ_TIMEOUT).await?.is_empty();
     let max = format!("--max-count={MAX_UNPUSHED}");
     let unpushed = match (&parsed.head, &parsed.upstream) {
         (None, _) => Vec::new(),
+        (Some(_), None) if no_remote => Vec::new(),
         (Some(_), Some(_)) => {
             must(
                 repo,
@@ -296,6 +301,7 @@ pub async fn status(repo: &Path) -> Result<Status, ApiError> {
         ahead: parsed.ahead,
         behind: parsed.behind,
         changes: parsed.changes,
+        no_remote,
         unpushed: parse_commits(&unpushed),
     })
 }
@@ -762,10 +768,9 @@ u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs\0\
                 ("dir/new file.txt", Kind::Untracked, false)
             ]
         );
-        assert_eq!(
-            s.unpushed.len(),
-            1,
-            "no remote yet, so the one commit is unpushed"
+        assert!(
+            s.no_remote && s.unpushed.is_empty(),
+            "without any remote nothing counts as unpushed"
         );
         fs::remove_dir_all(&dir).unwrap();
     }

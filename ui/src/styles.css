@@ -837,3 +837,23 @@ button.primary {
 .diff-hunk { color: var(--accent); }
 .diff-meta { color: var(--muted); }
 .diff-empty { padding: var(--space-4); }
+
+.git-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip {
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 7px;
+  color: var(--muted);
+}
+
+.chip-branch { font-family: ui-monospace, monospace; }
+.chip-changes { color: var(--warn); border-color: var(--warn); }
+.chip-push { color: var(--accent); border-color: var(--accent); }
+.chip-pull { color: var(--danger); border-color: var(--danger); }
+.chip-clean { color: var(--ok); border-color: var(--ok); }

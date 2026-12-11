@@ -93,6 +93,7 @@ export interface GitStatus {
   behind: number;
   changes: GitChange[];
   unpushed: GitCommit[];
+  no_remote: boolean;
   agent_working: boolean;
 }
 

@@ -78,7 +78,7 @@ function ProjectGit({ project }: { project: Project }) {
       <header className="git-head">
         <h2>{project.name}</h2>
         <span className="git-branch">{status.branch ?? "detached HEAD"}</span>
-        <span className="muted">{status.upstream ? `${status.upstream}${sync ? ` · ${sync}` : " · up to date"}` : "no upstream yet"}</span>
+        <span className="muted">{status.upstream ? `${status.upstream}${sync ? ` · ${sync}` : " · up to date"}` : status.no_remote ? "no remote" : "no upstream yet"}</span>
         <span className="git-head-actions">
           <button disabled={isBusy} onClick={() => void run(() => fetchRemote(project.id))}>
             Fetch
