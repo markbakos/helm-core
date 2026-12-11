@@ -1,15 +1,32 @@
 # Helm Core
 
-A lightweight local hub for running and watching coding-agent sessions (Codex CLI, Claude Code) across many projects and profiles, with terminals in the browser, attention alerts, a shared skills bank and, later, a git workbench.
+A lightweight local hub for running and watching coding-agent sessions (Codex CLI, Claude Code) across many projects and profiles, with terminals in the browser and attention alerts. A shared skills bank and a git workbench are planned.
 
-**Status:** early design. There is no code, build or installer yet, and nothing here is usable.
+**Status:** early (0.1). It works for Claude Code and Codex on Linux; macOS should work but is untested; Windows is not supported yet.
 
-## Planned
+## What it does
 
-- Saved projects and profiles; start or resume a session in one click.
-- One overview of every running session, with the ones that need you first.
-- A single small native binary that starts at boot; no containers.
-- Linux first, cross-platform by design.
+- Keeps a list of your **projects** (folders) and **profiles** (a tool's settings folder, for example a second Codex or Claude Code account). Profiles are found next to the tools' usual folders or added by path; nothing is tied to particular names.
+- Starts a session for a project and profile in one click: continue the last conversation, pick a previous one with the tool's own list, or start fresh. Terminals run inside the app, can sit side by side, and keep running when you hide them or close the tab.
+- Shows what every session is doing: **working**, **needs you**, **done**, **ready** or **stopped**, with the sessions that need you at the top, in the tab title and, if you want, as a desktop notification (mutable per project).
+- For Claude Code, shows how many sub-agents a session has running and what kind. Sessions you had open when the daemon restarted come back as stopped, with a Resume button.
+
+How "needs you" is known: Claude Code reports it through hooks that are passed to each launch only. Codex does not report approvals, so for Codex it is a guess from the terminal going quiet after you send something. It can be wrong.
+
+Your tools' own configuration is never edited, and credentials are never read.
+
+## Install
+
+Requires Rust, Node.js and, for start-at-login, systemd (Linux).
+
+```sh
+./contrib/install.sh      # builds, installs to ~/.local/bin, starts at login
+helm-core url             # prints the link that signs this browser in (needed once per browser)
+```
+
+Run the same script again to update. Restarting stops running sessions; they come back as stopped and can be resumed.
+
+The app listens on `http://127.0.0.1:7777` only. Without systemd, run `helm-core` yourself. Settings live in `config.toml` in the data directory (`~/.local/share/helm-core` on Linux) and can be edited by hand. `HELM_CORE_CLAUDE_BIN` and `HELM_CORE_CODEX_BIN` point to a tool that is not on `PATH`.
 
 ## License
 
