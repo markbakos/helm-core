@@ -6,9 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
-- Projects tab: every project's branch and changes at a glance; open one for a commit window like JetBrains' (staged, unstaged and new files in one list with checkboxes, a message box, Commit and Commit and Push, amend), file diffs, unpushed commits with their files, branch list, and Fetch, Pull (fast-forward only) and Push. Discard a file's changes with a patch saved first.
+- Projects tab: every project's branch and changes at a glance; open one for a commit window like JetBrains' (staged, unstaged and new files in one list with checkboxes, a message box, Commit and Commit and Push, amend), file diffs, unpushed commits with their files, branch list, and Fetch, Pull (fast-forward only) and Push. Discard a file's changes with a patch saved first. Each project in the list shows its branch, changed files, commits to push, commits to pull, or "no remote".
 
 ## [0.1.1] - 2026-12-11
 
