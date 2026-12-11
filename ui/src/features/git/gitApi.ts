@@ -23,3 +23,12 @@ export const pushBranch = (projectId: string) => api<{ output: string }>(`${base
 export const fetchRemote = (projectId: string) => api(`${base(projectId)}/fetch`, { method: "POST" });
 export const pullBranch = (projectId: string) => api(`${base(projectId)}/pull`, { method: "POST" });
 export const discardChange = (projectId: string, path: string) => api<{ backup: string }>(`${base(projectId)}/discard`, { method: "POST", body: { path } });
+
+export const checkoutBranch = (projectId: string, branch: string, remote: boolean) => api(`${base(projectId)}/checkout`, { method: "POST", body: { branch, remote } });
+
+export const createBranch = (projectId: string, name: string, start?: { name: string; remote: boolean }) =>
+  api(`${base(projectId)}/branches`, { method: "POST", body: { name, start: start?.name, start_is_remote: start?.remote ?? false } });
+
+export const renameBranch = (projectId: string, from: string, to: string) => api(`${base(projectId)}/branches/rename`, { method: "POST", body: { from, to } });
+
+export const deleteBranch = (projectId: string, name: string, force: boolean) => api(`${base(projectId)}/branches/delete`, { method: "POST", body: { name, force } });

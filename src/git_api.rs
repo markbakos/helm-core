@@ -26,7 +26,13 @@ pub fn routes() -> Router<AppState> {
         .route("/projects/{id}/git", get(status))
         .route("/projects/{id}/git/diff", get(diff))
         .route("/projects/{id}/git/commits/{commit}", get(commit_files))
-        .route("/projects/{id}/git/branches", get(branches))
+        .route(
+            "/projects/{id}/git/branches",
+            get(branches).post(create_branch),
+        )
+        .route("/projects/{id}/git/checkout", post(checkout))
+        .route("/projects/{id}/git/branches/rename", post(rename_branch))
+        .route("/projects/{id}/git/branches/delete", post(delete_branch))
         .route("/projects/{id}/git/commit", post(commit))
         .route("/projects/{id}/git/push", post(push))
         .route("/projects/{id}/git/fetch", post(fetch))
@@ -195,4 +201,82 @@ async fn discard(
     )
     .await?;
     Ok(Json(serde_json::json!({ "backup": backup })))
+}
+
+#[derive(Deserialize)]
+struct CheckoutBody {
+    branch: String,
+    #[serde(default)]
+    remote: bool,
+}
+
+async fn checkout(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<CheckoutBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    git::checkout(&repo, &body.branch, body.remote).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct NewBranchBody {
+    name: String,
+    /// An existing branch to start from; HEAD when absent.
+    start: Option<String>,
+    #[serde(default)]
+    start_is_remote: bool,
+}
+
+async fn create_branch(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<NewBranchBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    git::create_branch(
+        &repo,
+        &body.name,
+        body.start.as_deref().map(|s| (s, body.start_is_remote)),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    from: String,
+    to: String,
+}
+
+async fn rename_branch(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    git::rename_branch(&repo, &body.from, &body.to).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct DeleteBody {
+    name: String,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn delete_branch(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<DeleteBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    git::delete_branch(&repo, &body.name, body.force).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

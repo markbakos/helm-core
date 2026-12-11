@@ -70,7 +70,7 @@ function ProjectGit({ project }: { project: Project }) {
 
   // A diff stays open only while its file is still a change, or its commit is still unpushed.
   const target = chosen && (chosen.commit ? status.unpushed.some((c) => c.id === chosen.commit) : status.changes.some((c) => c.path === chosen.path)) ? chosen : null;
-  const refreshKey = `${status.head}:${status.changes.map((c) => c.path + c.kind).join(",")}`;
+  const refreshKey = `${status.branch}:${status.head}:${status.upstream}:${status.ahead}:${status.behind}:${status.changes.map((c) => c.path + c.kind).join(",")}`;
   const sync = [status.ahead ? `↑${status.ahead} to push` : "", status.behind ? `↓${status.behind} to pull` : ""].filter(Boolean).join(" · ");
 
   return (
@@ -107,7 +107,7 @@ function ProjectGit({ project }: { project: Project }) {
             onChanged={reload}
           />
           <CommitsPanel projectId={project.id} commits={status.unpushed} selected={target?.commit ? { commit: target.commit, path: target.path } : null} onSelect={(commit, path) => setChosen({ path, commit })} />
-          <BranchesPanel projectId={project.id} refreshKey={refreshKey} />
+          <BranchesPanel projectId={project.id} status={status} refreshKey={refreshKey} onChanged={reload} />
         </div>
         <div className="git-right">
           <DiffView projectId={project.id} target={target} refreshKey={refreshKey} />

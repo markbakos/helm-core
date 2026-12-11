@@ -100,6 +100,7 @@ export interface GitStatus {
 export interface GitBranch {
   name: string;
   current: boolean;
+  remote: boolean;
   upstream: string | null;
   ahead: number;
   behind: number;

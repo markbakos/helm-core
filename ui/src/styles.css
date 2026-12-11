@@ -796,9 +796,39 @@ button.primary {
 
 .branch-list li {
   display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.branch-list li:hover {
+  background: var(--surface-2);
+}
+
+.branch-switch {
+  display: flex;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 2px 4px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 3px 4px;
+}
+
+.branch-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.branch-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .branch-list li[aria-current="true"] .branch-name {

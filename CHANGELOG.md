@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Branches in the Projects tab: switch branch (a remote branch gets a local branch that tracks it), create a branch from the current one or any other, rename, and delete (an unmerged branch needs a second confirmation). Git's own refusal is shown when a switch would overwrite local changes; nothing is forced.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

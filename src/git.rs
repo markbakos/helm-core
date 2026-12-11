@@ -401,26 +401,37 @@ pub async fn commit_diff(repo: &Path, id: &str, path: &str) -> Result<Diff, ApiE
     .await?))
 }
 
-/// Local branches with how they relate to their upstream.
+/// A branch, local or remote. Local ones say how they relate to their upstream.
 #[derive(Debug, Serialize)]
 pub struct Branch {
     pub name: String,
     pub current: bool,
+    /// A remote-tracking branch such as `origin/feature`; switching to it creates a local branch.
+    pub remote: bool,
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
 }
 
+/// Local branches first, then remote branches that no local branch already tracks.
 pub async fn branches(repo: &Path) -> Result<Vec<Branch>, ApiError> {
-    let format =
-        "--format=%(HEAD)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)";
-    let raw = must(repo, &["for-each-ref", format, "refs/heads"], READ_TIMEOUT).await?;
-    Ok(String::from_utf8_lossy(&raw)
+    let format = "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)";
+    let raw = must(
+        repo,
+        &["for-each-ref", format, "refs/heads", "refs/remotes"],
+        READ_TIMEOUT,
+    )
+    .await?;
+    let all: Vec<Branch> = String::from_utf8_lossy(&raw)
         .lines()
         .filter_map(|line| {
             let mut f = line.split('\u{1f}');
             let current = f.next()? == "*";
+            let full = f.next()?;
             let name = f.next()?.to_owned();
+            if full.ends_with("/HEAD") {
+                return None;
+            }
             let upstream = f.next().filter(|u| !u.is_empty()).map(str::to_owned);
             let track = f.next().unwrap_or("");
             let count = |word: &str| {
@@ -433,12 +444,115 @@ pub async fn branches(repo: &Path) -> Result<Vec<Branch>, ApiError> {
             Some(Branch {
                 name,
                 current,
+                remote: full.starts_with("refs/remotes/"),
                 upstream,
                 ahead: count("ahead "),
                 behind: count("behind "),
             })
         })
+        .collect();
+    let tracked: Vec<String> = all.iter().filter_map(|b| b.upstream.clone()).collect();
+    let (local, remote): (Vec<_>, Vec<_>) = all.into_iter().partition(|b| !b.remote);
+    Ok(local
+        .into_iter()
+        .chain(remote.into_iter().filter(|b| !tracked.contains(&b.name)))
         .collect())
+}
+
+/// A name git accepts for a new branch; checked by git itself so every rule is its own.
+async fn check_new_name(repo: &Path, name: &str) -> Result<(), ApiError> {
+    if name.is_empty() || name.starts_with('-') || name.contains(char::is_whitespace) {
+        return Err(ApiError::invalid(format!(
+            "\"{name}\" is not a valid branch name"
+        )));
+    }
+    if !run(repo, &["check-ref-format", "--branch", name], READ_TIMEOUT)
+        .await?
+        .ok
+    {
+        return Err(ApiError::invalid(format!(
+            "\"{name}\" is not a valid branch name"
+        )));
+    }
+    if branches(repo)
+        .await?
+        .iter()
+        .any(|b| !b.remote && b.name == name)
+    {
+        return Err(ApiError::conflict(format!(
+            "a branch called {name} already exists"
+        )));
+    }
+    Ok(())
+}
+
+async fn existing(repo: &Path, name: &str, remote: bool) -> Result<Branch, ApiError> {
+    branches(repo)
+        .await?
+        .into_iter()
+        .find(|b| b.name == name && b.remote == remote)
+        .ok_or_else(|| ApiError::not_found("branch"))
+}
+
+/// Switches branch. A remote branch gets a local branch that tracks it. Git refuses when local
+/// changes would be overwritten; its message is passed on and nothing is forced.
+pub async fn checkout(repo: &Path, name: &str, remote: bool) -> Result<(), ApiError> {
+    existing(repo, name, remote).await?;
+    let args: Vec<&str> = if remote {
+        vec!["switch", "--track", name]
+    } else {
+        vec!["switch", name]
+    };
+    must(repo, &args, READ_TIMEOUT).await.map(|_| ())
+}
+
+/// Creates a branch and switches to it. `start` is an existing branch; without it the branch starts at HEAD.
+pub async fn create_branch(
+    repo: &Path,
+    name: &str,
+    start: Option<(&str, bool)>,
+) -> Result<(), ApiError> {
+    check_new_name(repo, name).await?;
+    if let Some((from, remote)) = start {
+        existing(repo, from, remote).await?;
+    }
+    let mut args = vec!["switch", "-c", name];
+    if let Some((from, _)) = start {
+        args.push(from);
+    }
+    must(repo, &args, READ_TIMEOUT).await.map(|_| ())
+}
+
+pub async fn rename_branch(repo: &Path, from: &str, to: &str) -> Result<(), ApiError> {
+    existing(repo, from, false).await?;
+    check_new_name(repo, to).await?;
+    must(repo, &["branch", "-m", from, to], READ_TIMEOUT)
+        .await
+        .map(|_| ())
+}
+
+/// Deletes a local branch. Without `force` git only deletes branches already merged; the current branch never.
+pub async fn delete_branch(repo: &Path, name: &str, force: bool) -> Result<(), ApiError> {
+    if existing(repo, name, false).await?.current {
+        return Err(ApiError::invalid(
+            "switch to another branch before deleting this one",
+        ));
+    }
+    let output = run(
+        repo,
+        &["branch", if force { "-D" } else { "-d" }, name],
+        READ_TIMEOUT,
+    )
+    .await?;
+    if output.ok {
+        Ok(())
+    } else if !force && output.message.contains("not fully merged") {
+        Err(ApiError::conflict(format!(
+            "{name} has commits that are not merged anywhere else"
+        )))
+    } else {
+        Err(ApiError::invalid(format!("git branch: {}", output.message)))
+    }
 }
 
 /// Commits exactly the given files (whatever their staged state) and leaves every other change as it was.
@@ -985,5 +1099,106 @@ u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs\0\
         );
         fs::remove_dir_all(&dir).unwrap();
         fs::remove_dir_all(&backups).unwrap();
+    }
+
+    #[tokio::test]
+    async fn switching_creating_renaming_and_deleting_branches() {
+        let remote = repo("br-remote");
+        git(&remote, &["config", "receive.denyCurrentBranch", "ignore"]);
+        let dir = repo("br");
+        git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        write(&dir, "a.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        git(&dir, &["push", "-q", "-u", "origin", "main"]);
+        git(&dir, &["branch", "feature"]);
+        git(&dir, &["push", "-q", "origin", "feature"]);
+        git(&dir, &["branch", "-d", "feature"]);
+        git(&dir, &["fetch", "-q"]);
+        let names = |bs: &[Branch]| {
+            bs.iter()
+                .map(|b| (b.name.clone(), b.remote))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&branches(&dir).await.unwrap()),
+            [("main".into(), false), ("origin/feature".into(), true)]
+        );
+
+        checkout(&dir, "origin/feature", true).await.unwrap();
+        let now = branches(&dir).await.unwrap();
+        assert_eq!(
+            names(&now),
+            [("feature".into(), false), ("main".into(), false)],
+            "the tracked remote branch is not listed twice"
+        );
+        assert!(now[0].current && now[0].upstream.as_deref() == Some("origin/feature"));
+
+        create_branch(&dir, "topic", Some(("main", false)))
+            .await
+            .unwrap();
+        assert_eq!(status(&dir).await.unwrap().branch.as_deref(), Some("topic"));
+        for bad in ["--force", "has space", "a..b", "", "topic", "x~1"] {
+            assert!(create_branch(&dir, bad, None).await.is_err(), "{bad}");
+        }
+
+        write(&dir, "b.txt", "2\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "topic work"]);
+        checkout(&dir, "main", false).await.unwrap();
+        assert!(
+            delete_branch(&dir, "topic", false)
+                .await
+                .unwrap_err()
+                .1
+                .contains("not merged")
+        );
+        delete_branch(&dir, "topic", true).await.unwrap();
+        assert!(
+            delete_branch(&dir, "main", false)
+                .await
+                .unwrap_err()
+                .1
+                .contains("switch to another")
+        );
+
+        rename_branch(&dir, "feature", "feature-2").await.unwrap();
+        assert!(
+            branches(&dir)
+                .await
+                .unwrap()
+                .iter()
+                .any(|b| b.name == "feature-2")
+        );
+        assert!(rename_branch(&dir, "feature-2", "main").await.is_err());
+        assert!(checkout(&dir, "missing", false).await.is_err());
+        assert!(checkout(&dir, "--detach", false).await.is_err());
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&remote).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_switch_that_would_lose_local_changes_is_refused_by_git_not_forced() {
+        let dir = repo("br-dirty");
+        write(&dir, "a.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        git(&dir, &["switch", "-qc", "other"]);
+        write(&dir, "a.txt", "other\n");
+        git(&dir, &["commit", "-qam", "other change"]);
+        git(&dir, &["switch", "-q", "main"]);
+        write(&dir, "a.txt", "local edit\n");
+        let error = checkout(&dir, "other", false).await.unwrap_err();
+        assert!(
+            error.1.contains("overwritten") || error.1.contains("local changes"),
+            "{}",
+            error.1
+        );
+        assert_eq!(status(&dir).await.unwrap().branch.as_deref(), Some("main"));
+        assert_eq!(
+            fs::read_to_string(dir.join("a.txt")).unwrap(),
+            "local edit\n"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
