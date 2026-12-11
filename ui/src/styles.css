@@ -395,6 +395,17 @@ button.primary {
   color: var(--muted);
 }
 
+.unnamed {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.name-editor {
+  width: 14em;
+  max-width: 100%;
+  padding: 1px 6px;
+}
+
 .pane-title {
   flex: 1;
   min-width: 0;

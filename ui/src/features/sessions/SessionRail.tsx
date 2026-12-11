@@ -1,5 +1,6 @@
 import type { Session } from "../../shared/api/types";
 import { SessionRow } from "./SessionRow";
+import { displayName } from "./sessionName";
 import { groupByProject, needsYou } from "./status";
 
 interface Props {
@@ -8,9 +9,10 @@ interface Props {
   onOpen: (session: Session) => void;
   onResume: (session: Session) => void;
   onDismiss: (session: Session) => void;
+  onRename: (session: Session, name: string) => void;
 }
 
-export function SessionRail({ sessions, openIds, onOpen, onResume, onDismiss }: Props) {
+export function SessionRail({ sessions, openIds, onOpen, onResume, onDismiss, onRename }: Props) {
   const waiting = needsYou(sessions);
   if (sessions.length === 0) {
     return <p className="rail-empty">No sessions yet. Start one with “New session”.</p>;
@@ -25,7 +27,7 @@ export function SessionRail({ sessions, openIds, onOpen, onResume, onDismiss }: 
               <li key={session.id}>
                 <button className="queue-item" onClick={() => onOpen(session)}>
                   <span className="dot dot-needs_you" aria-hidden="true" />
-                  {session.project_name} <span className="muted">· {session.profile_name}</span>
+                  {displayName(session)} <span className="muted">· {session.project_name} · {session.profile_name}</span>
                 </button>
               </li>
             ))}
@@ -37,7 +39,7 @@ export function SessionRail({ sessions, openIds, onOpen, onResume, onDismiss }: 
           <h2>{group.name}</h2>
           <ul>
             {group.sessions.map((session) => (
-              <SessionRow key={session.id} session={session} isOpen={openIds.includes(session.id)} onOpen={onOpen} onResume={onResume} onDismiss={onDismiss} />
+              <SessionRow key={session.id} session={session} isOpen={openIds.includes(session.id)} onOpen={onOpen} onResume={onResume} onDismiss={onDismiss} onRename={onRename} />
             ))}
           </ul>
         </section>

@@ -37,6 +37,25 @@ pub struct SessionMeta {
     pub harness: Harness,
     pub mode: Mode,
     pub started_ms: u64,
+    /// Chosen by the user; shown as "Unnamed Session" when empty.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+const MAX_NAME_CHARS: usize = 80;
+
+/// Trims a user-entered name; blank means "no name".
+pub fn clean_name(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let name = raw.map(str::trim).filter(|n| !n.is_empty());
+    match name {
+        Some(n) if n.chars().count() > MAX_NAME_CHARS => Err(ApiError::invalid(format!(
+            "name is longer than {MAX_NAME_CHARS} characters"
+        ))),
+        Some(n) if n.chars().any(char::is_control) => {
+            Err(ApiError::invalid("name cannot contain control characters"))
+        }
+        other => Ok(other.map(str::to_owned)),
+    }
 }
 
 #[derive(Clone)]
@@ -64,6 +83,7 @@ struct Output {
 
 pub struct Session {
     pub meta: SessionMeta,
+    name: Mutex<Option<String>>,
     status: Mutex<Status>,
     out: Mutex<Output>,
     tx: broadcast::Sender<Msg>,
@@ -101,6 +121,7 @@ impl Session {
     fn new(meta: SessionMeta, status: Status, term: Option<Term>, restored: bool) -> Arc<Self> {
         let announced = status.state;
         Arc::new(Self {
+            name: Mutex::new(meta.name.clone()),
             meta,
             status: Mutex::new(status),
             out: Mutex::new(Output {
@@ -113,11 +134,19 @@ impl Session {
         })
     }
 
+    /// The identity of the session including its current name, for the UI and for saving.
+    fn current_meta(&self) -> SessionMeta {
+        SessionMeta {
+            name: self.name.lock().unwrap().clone(),
+            ..self.meta.clone()
+        }
+    }
+
     pub fn view(&self) -> SessionView {
         let now = Instant::now();
         let status = self.status.lock().unwrap();
         SessionView {
-            meta: self.meta.clone(),
+            meta: self.current_meta(),
             state: status.state,
             state_secs: now.duration_since(status.since).as_secs(),
             subagents: status
@@ -253,7 +282,7 @@ impl Manager {
             .lock()
             .unwrap()
             .iter()
-            .map(|s| s.meta.clone())
+            .map(|s| s.current_meta())
             .collect();
         if let Err(error) = serde_json::to_string_pretty(&metas)
             .map_err(Into::into)
@@ -351,6 +380,13 @@ impl Manager {
         Ok(session)
     }
 
+    pub fn rename(&self, id: &str, name: Option<&str>) -> Result<SessionView, ApiError> {
+        let session = self.get(id).ok_or_else(|| ApiError::not_found("session"))?;
+        *session.name.lock().unwrap() = clean_name(name)?;
+        self.persist();
+        Ok(session.view())
+    }
+
     /// Stops the process if it is running and forgets the session.
     pub fn dismiss(&self, id: &str) -> Result<(), ApiError> {
         let session = self.get(id).ok_or_else(|| ApiError::not_found("session"))?;
@@ -418,6 +454,7 @@ mod tests {
             harness,
             mode: Mode::New,
             started_ms: 0,
+            name: None,
         }
     }
 
@@ -529,6 +566,37 @@ mod tests {
         let listed = second.list();
         assert_eq!(listed.len(), 1);
         assert!(listed[0].restored && listed[0].state == State::Stopped);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn names_are_trimmed_and_blank_means_unnamed() {
+        assert_eq!(
+            clean_name(Some("  Fix login  ")).unwrap().as_deref(),
+            Some("Fix login")
+        );
+        assert_eq!(clean_name(Some("   ")).unwrap(), None);
+        assert_eq!(clean_name(None).unwrap(), None);
+        assert!(clean_name(Some(&"x".repeat(MAX_NAME_CHARS + 1))).is_err());
+        assert!(clean_name(Some("a\u{7}b")).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_session_name_can_be_set_cleared_and_survives_a_restart() {
+        let (dir, first) = manager("rename");
+        first
+            .start(meta("n", Harness::Claude), sh("sleep 5"))
+            .unwrap();
+        let renamed = first.rename("n", Some(" Fix login ")).unwrap();
+        assert_eq!(renamed.meta.name.as_deref(), Some("Fix login"));
+        assert!(first.rename("missing", Some("x")).is_err());
+        assert_eq!(
+            Manager::load(&dir).unwrap().list()[0].meta.name.as_deref(),
+            Some("Fix login")
+        );
+        assert_eq!(first.rename("n", Some("")).unwrap().meta.name, None);
+        assert_eq!(Manager::load(&dir).unwrap().list()[0].meta.name, None);
+        first.dismiss("n").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

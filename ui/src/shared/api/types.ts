@@ -32,6 +32,7 @@ export interface Session {
   harness: Harness;
   mode: Mode;
   started_ms: number;
+  name: string | null;
   state: SessionState;
   state_secs: number;
   subagents: SubAgent[];

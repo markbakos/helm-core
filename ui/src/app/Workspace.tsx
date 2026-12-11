@@ -4,7 +4,8 @@ import { isBoolean, isStringArray, usePersistentState } from "../shared/hooks/us
 import type { Overview, Session } from "../shared/api/types";
 import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
 import { SessionRail } from "../features/sessions/SessionRail";
-import { dismissSession, resumeSession } from "../features/sessions/actions";
+import { dismissSession, renameSession, resumeSession } from "../features/sessions/actions";
+import { displayName } from "../features/sessions/sessionName";
 import { needsYou } from "../features/sessions/status";
 import { SetupPanel } from "../features/setup/SetupPanel";
 import { nudge, takePlace } from "../features/terminal/arrange";
@@ -45,10 +46,20 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
   };
 
   const handleDismiss = async (session: Session) => {
-    if (session.state !== "stopped" && !window.confirm(`Stop the ${session.profile_name} session in ${session.project_name}?`)) return;
+    if (session.state !== "stopped" && !window.confirm(`Stop “${displayName(session)}” in ${session.project_name}?`)) return;
     setError(null);
     try {
       await dismissSession(session.id);
+      onChange();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  const handleRename = async (session: Session, name: string) => {
+    setError(null);
+    try {
+      await renameSession(session.id, name);
       onChange();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -95,7 +106,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
         </button>
       </header>
       <aside id="session-rail" className="rail" aria-label="Sessions" hidden={!isRailOpen}>
-        <SessionRail sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} />
+        <SessionRail sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} onRename={(s, name) => void handleRename(s, name)} />
       </aside>
       <main className="stage">
         {error && (
@@ -109,7 +120,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
-          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onRename={(s, name) => void handleRename(s, name)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
         )}
       </main>
       <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />

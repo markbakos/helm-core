@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Session } from "../../shared/api/types";
+import { NameEditor } from "./NameEditor";
 import { StatusDot } from "./StatusDot";
+import { displayName, renameTriggers } from "./sessionName";
 import { STATE_LABEL, formatDuration } from "./status";
 
 interface Props {
@@ -9,32 +11,50 @@ interface Props {
   onOpen: (session: Session) => void;
   onResume: (session: Session) => void;
   onDismiss: (session: Session) => void;
+  onRename: (session: Session, name: string) => void;
 }
 
-export function SessionRow({ session, isOpen, onOpen, onResume, onDismiss }: Props) {
+export function SessionRow({ session, isOpen, onOpen, onResume, onDismiss, onRename }: Props) {
   const [showAgents, setShowAgents] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
   const isStopped = session.state === "stopped";
   const agentCount = session.subagents.length;
+  const details = `${session.profile_name} · ${session.harness === "claude" ? "Claude Code" : "Codex"} · ${STATE_LABEL[session.state]} ${formatDuration(session.state_secs)}${isStopped && session.exit_code ? ` (exit ${session.exit_code})` : ""}`;
 
   return (
     <li className={`session ${isOpen ? "session-open" : ""}`}>
       <div className="session-main">
-        <button className="session-open-button" onClick={() => onOpen(session)} aria-pressed={isOpen}>
-          <StatusDot state={session.state} />
-          <span className="session-text">
-            <span className="session-title">{session.profile_name}</span>
-            <span className="session-meta">
-              {session.harness === "claude" ? "Claude Code" : "Codex"} · {STATE_LABEL[session.state]} {formatDuration(session.state_secs)}
-              {isStopped && session.exit_code ? ` (exit ${session.exit_code})` : ""}
+        {/* While renaming, the row is not a button: a text box cannot live inside one. */}
+        {isRenaming ? (
+          <div className="session-open-button">
+            <StatusDot state={session.state} />
+            <span className="session-text">
+              <NameEditor
+                initial={session.name ?? ""}
+                onCommit={(name) => {
+                  setIsRenaming(false);
+                  if (name.trim() !== (session.name ?? "")) onRename(session, name);
+                }}
+                onCancel={() => setIsRenaming(false)}
+              />
+              <span className="session-meta">{details}</span>
             </span>
-          </span>
-        </button>
+          </div>
+        ) : (
+          <button className="session-open-button" onClick={() => onOpen(session)} aria-pressed={isOpen} {...renameTriggers(() => setIsRenaming(true))}>
+            <StatusDot state={session.state} />
+            <span className="session-text">
+              <span className={`session-title ${session.name ? "" : "unnamed"}`}>{displayName(session)}</span>
+              <span className="session-meta">{details}</span>
+            </span>
+          </button>
+        )}
         {isStopped && (
           <button className="link-button" onClick={() => onResume(session)}>
             Resume
           </button>
         )}
-        <button className="icon-button" onClick={() => onDismiss(session)} aria-label={`${isStopped ? "Remove" : "Stop and remove"} ${session.profile_name} session in ${session.project_name}`}>
+        <button className="icon-button" onClick={() => onDismiss(session)} aria-label={`${isStopped ? "Remove" : "Stop and remove"} ${displayName(session)} in ${session.project_name}`}>
           ×
         </button>
       </div>

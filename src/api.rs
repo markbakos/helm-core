@@ -17,7 +17,7 @@ use crate::{
     auth::{self, Guard},
     browse::{self, Listing},
     error::ApiError,
-    sessions::{Manager, Msg, Session, SessionMeta, SessionView, Spec, now_ms},
+    sessions::{Manager, Msg, Session, SessionMeta, SessionView, Spec, clean_name, now_ms},
     status::HookKind,
     store::{Data, ProjectPatch, Store},
 };
@@ -48,7 +48,10 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/profiles/{id}", delete(remove_profile))
         .route("/settings", patch(update_settings))
         .route("/sessions", post(start_session))
-        .route("/sessions/{id}", delete(dismiss_session))
+        .route(
+            "/sessions/{id}",
+            delete(dismiss_session).patch(rename_session),
+        )
         .route("/sessions/{id}/ws", get(terminal_socket))
         .route("/hook", post(hook))
         .layer(from_fn_with_state(state.guard.clone(), auth::require_token))
@@ -196,6 +199,8 @@ struct NewSession {
     project_id: String,
     profile_id: Option<String>,
     mode: Mode,
+    /// Carried over when a stopped session is resumed.
+    name: Option<String>,
 }
 
 async fn start_session(
@@ -261,9 +266,24 @@ async fn start_session(
         harness,
         mode: body.mode,
         started_ms: now_ms(),
+        name: clean_name(body.name.as_deref())?,
     };
     let session = state.sessions.start(meta, spec)?;
     Ok((StatusCode::CREATED, Json(session.view())))
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    /// Empty or null clears the name.
+    name: Option<String>,
+}
+
+async fn rename_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> Result<Json<SessionView>, ApiError> {
+    Ok(Json(state.sessions.rename(&id, body.name.as_deref())?))
 }
 
 async fn dismiss_session(
