@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { Session } from "../../shared/api/types";
 import { StatusDot } from "../sessions/StatusDot";
 import { STATE_LABEL } from "../sessions/status";
@@ -5,19 +6,24 @@ import { TerminalView } from "./TerminalView";
 
 interface Props {
   sessions: Session[];
-  columns: 1 | 2;
   focusedId: string | null;
   onHide: (session: Session) => void;
 }
 
-export function TerminalArea({ sessions, columns, focusedId, onHide }: Props) {
+/** Terminals sit in a grid that adds columns as space allows and scrolls instead of shrinking them. */
+export function TerminalArea({ sessions, focusedId, onHide }: Props) {
+  // Bring a terminal that was just opened or chosen into view.
+  useEffect(() => {
+    if (focusedId) document.getElementById(`pane-${focusedId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [focusedId]);
+
   if (sessions.length === 0) {
     return <p className="stage-empty">Open a session from the list, or start a new one.</p>;
   }
   return (
-    <div className="panes" style={{ gridTemplateColumns: `repeat(${Math.min(columns, sessions.length)}, minmax(0, 1fr))` }}>
+    <div className="panes">
       {sessions.map((session) => (
-        <section key={session.id} className="pane" aria-label={`${session.project_name}, ${session.profile_name}`}>
+        <section key={session.id} id={`pane-${session.id}`} className="pane" aria-label={`${session.project_name}, ${session.profile_name}`}>
           <header className="pane-header">
             <StatusDot state={session.state} />
             <span className="pane-title">

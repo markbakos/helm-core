@@ -315,16 +315,21 @@ button.primary {
 /* Terminals */
 .panes {
   display: grid;
+  /* As many columns as fit at a usable width; a lone terminal takes the whole area. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr));
+  /* Rows fill the area when they can and never get shorter than a usable terminal; the area scrolls. */
+  grid-auto-rows: minmax(420px, 1fr);
   gap: var(--space-3);
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 320px;
+  min-height: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
@@ -455,10 +460,6 @@ button.primary {
 
   .topbar {
     flex-wrap: wrap;
-  }
-
-  .panes {
-    grid-template-columns: minmax(0, 1fr) !important; /* overrides the inline column count */
   }
 }
 

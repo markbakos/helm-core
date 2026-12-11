@@ -20,7 +20,6 @@ interface Props {
 export function Workspace({ overview, isOffline, onChange }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [columns, setColumns] = useState<1 | 2>(1);
   const [view, setView] = useState<View>(overview.profiles.length === 0 || overview.projects.length === 0 ? "setup" : "terminals");
   const [isLaunching, setIsLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,11 +79,6 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             Setup
           </button>
         </nav>
-        {view === "terminals" && (
-          <button onClick={() => setColumns((value) => (value === 1 ? 2 : 1))} aria-label={`Show terminals in ${columns === 1 ? "two columns" : "one column"}`}>
-            {columns === 1 ? "Split" : "Single"}
-          </button>
-        )}
         <button className="primary" onClick={() => setIsLaunching(true)}>
           New session
         </button>
@@ -104,7 +98,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
-          <TerminalArea sessions={openSessions} columns={columns} focusedId={focusedId} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+          <TerminalArea sessions={openSessions} focusedId={focusedId} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
         )}
       </main>
       <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />
