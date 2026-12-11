@@ -61,6 +61,7 @@ pub fn run_hook() {
         "event": event,
         "agent_id": payload["agent_id"].as_str(),
         "agent_type": payload["agent_type"].as_str(),
+        "conversation": payload["session_id"].as_str(),
     }));
 }
 
@@ -73,7 +74,9 @@ pub fn run_notify(args: &[String]) {
         return;
     };
     if payload["type"].as_str() == Some("agent-turn-complete") {
-        post(serde_json::json!({ "event": "turn_complete" }));
+        post(
+            serde_json::json!({ "event": "turn_complete", "conversation": payload["thread-id"].as_str() }),
+        );
     }
 }
 

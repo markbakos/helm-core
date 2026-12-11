@@ -40,9 +40,37 @@ pub struct SessionMeta {
     /// Chosen by the user; shown as "Unnamed Session" when empty.
     #[serde(default)]
     pub name: Option<String>,
+    /// The tool's own id of this session's conversation, so Resume reopens exactly this one.
+    #[serde(default)]
+    pub conversation: Option<String>,
 }
 
 const MAX_NAME_CHARS: usize = 80;
+
+/// Conversation ids go on a command line, so only the plain id characters the tools use are accepted.
+pub fn valid_conversation(id: &str) -> bool {
+    // Must not start with '-', or the tool would read it as an option.
+    (8..=64).contains(&id.len())
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// A random version-4 UUID, the form `claude --session-id` requires.
+pub fn new_uuid() -> String {
+    let h = random_hex(16);
+    let variant = ["8", "9", "a", "b"][usize::from_str_radix(&h[16..17], 16).unwrap_or(0) % 4];
+    format!(
+        "{}-{}-4{}-{}{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[13..16],
+        variant,
+        &h[17..20],
+        &h[20..32]
+    )
+}
 
 /// Trims a user-entered name; blank means "no name".
 pub fn clean_name(raw: Option<&str>) -> Result<Option<String>, ApiError> {
@@ -84,6 +112,7 @@ struct Output {
 pub struct Session {
     pub meta: SessionMeta,
     name: Mutex<Option<String>>,
+    conversation: Mutex<Option<String>>,
     status: Mutex<Status>,
     out: Mutex<Output>,
     tx: broadcast::Sender<Msg>,
@@ -122,6 +151,7 @@ impl Session {
         let announced = status.state;
         Arc::new(Self {
             name: Mutex::new(meta.name.clone()),
+            conversation: Mutex::new(meta.conversation.clone()),
             meta,
             status: Mutex::new(status),
             out: Mutex::new(Output {
@@ -138,8 +168,22 @@ impl Session {
     fn current_meta(&self) -> SessionMeta {
         SessionMeta {
             name: self.name.lock().unwrap().clone(),
+            conversation: self.conversation.lock().unwrap().clone(),
             ..self.meta.clone()
         }
+    }
+
+    /// Remembers which conversation this window is on (it changes after /clear). True if it changed.
+    pub fn set_conversation(&self, id: &str) -> bool {
+        if !valid_conversation(id) {
+            return false;
+        }
+        let mut current = self.conversation.lock().unwrap();
+        let changed = current.as_deref() != Some(id);
+        if changed {
+            *current = Some(id.to_owned());
+        }
+        changed
     }
 
     pub fn view(&self) -> SessionView {
@@ -276,7 +320,7 @@ impl Manager {
         }
     }
 
-    fn persist(&self) {
+    pub fn persist(&self) {
         let metas: Vec<SessionMeta> = self
             .sessions
             .lock()
@@ -455,6 +499,7 @@ mod tests {
             mode: Mode::New,
             started_ms: 0,
             name: None,
+            conversation: None,
         }
     }
 
@@ -597,6 +642,57 @@ mod tests {
         assert_eq!(first.rename("n", Some("")).unwrap().meta.name, None);
         assert_eq!(Manager::load(&dir).unwrap().list()[0].meta.name, None);
         first.dismiss("n").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn generated_ids_are_version_4_uuids_and_only_plain_ids_are_accepted() {
+        for _ in 0..50 {
+            let id = new_uuid();
+            let parts: Vec<_> = id.split('-').collect();
+            assert_eq!(
+                parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+                [8, 4, 4, 4, 12]
+            );
+            assert!(
+                parts[2].starts_with('4') && "89ab".contains(&parts[3][..1]),
+                "{id}"
+            );
+            assert!(valid_conversation(&id));
+        }
+        assert!(!valid_conversation("short"));
+        assert!(!valid_conversation("a; rm -rf ~ ; a;"));
+        assert!(!valid_conversation("--dangerously-skip-permissions"));
+    }
+
+    #[tokio::test]
+    async fn two_sessions_in_one_folder_keep_their_own_conversations_across_a_restart() {
+        let (dir, first) = manager("conversations");
+        let a = first
+            .start(meta("a", Harness::Claude), sh("sleep 5"))
+            .unwrap();
+        let b = first
+            .start(meta("b", Harness::Claude), sh("sleep 5"))
+            .unwrap();
+        assert!(a.set_conversation("11111111-aaaa"));
+        assert!(!a.set_conversation("11111111-aaaa"));
+        assert!(b.set_conversation("22222222-bbbb"));
+        assert!(!b.set_conversation("bad id"));
+        first.persist();
+        let listed = Manager::load(&dir).unwrap().list();
+        let found = |id: &str| {
+            listed
+                .iter()
+                .find(|s| s.meta.id == id)
+                .unwrap()
+                .meta
+                .conversation
+                .clone()
+        };
+        assert_eq!(found("a").as_deref(), Some("11111111-aaaa"));
+        assert_eq!(found("b").as_deref(), Some("22222222-bbbb"));
+        first.dismiss("a").unwrap();
+        first.dismiss("b").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

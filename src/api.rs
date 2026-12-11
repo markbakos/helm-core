@@ -17,7 +17,7 @@ use crate::{
     auth::{self, Guard},
     browse::{self, Listing},
     error::ApiError,
-    sessions::{Manager, Msg, Session, SessionMeta, SessionView, Spec, clean_name, now_ms},
+    sessions::{self, Manager, Msg, Session, SessionMeta, SessionView, Spec, clean_name, now_ms},
     status::HookKind,
     store::{Data, ProjectPatch, Store},
 };
@@ -201,6 +201,8 @@ struct NewSession {
     mode: Mode,
     /// Carried over when a stopped session is resumed.
     name: Option<String>,
+    /// For `resume`: the conversation to reopen.
+    conversation: Option<String>,
 }
 
 async fn start_session(
@@ -238,6 +240,15 @@ async fn start_session(
 
     let id = state.sessions.new_id();
     let harness = profile.harness;
+    // Claude lets us choose the id of a new conversation, so it is known from the first moment.
+    let conversation = match (body.mode, harness, body.conversation) {
+        (Mode::Resume, _, Some(given)) if sessions::valid_conversation(&given) => Some(given),
+        (Mode::Resume, _, Some(_)) => {
+            return Err(ApiError::invalid("conversation id is not valid"));
+        }
+        (Mode::New, Harness::Claude, _) => Some(sessions::new_uuid()),
+        _ => None,
+    };
     let mut env = vec![
         ("HELM_CORE_SESSION".to_string(), id.clone()),
         ("HELM_CORE_PORT".to_string(), state.port.to_string()),
@@ -253,7 +264,11 @@ async fn start_session(
     );
     let spec = Spec {
         program: harness.program(),
-        args: harness.args(body.mode, &Reporting { exe: &state.exe }),
+        args: harness.args(
+            body.mode,
+            conversation.as_deref(),
+            &Reporting { exe: &state.exe },
+        ),
         cwd: project.path.clone(),
         env,
     };
@@ -267,6 +282,7 @@ async fn start_session(
         mode: body.mode,
         started_ms: now_ms(),
         name: clean_name(body.name.as_deref())?,
+        conversation,
     };
     let session = state.sessions.start(meta, spec)?;
     Ok((StatusCode::CREATED, Json(session.view())))
@@ -300,11 +316,19 @@ struct HookBody {
     event: HookKind,
     agent_id: Option<String>,
     agent_type: Option<String>,
+    conversation: Option<String>,
 }
 
 async fn hook(State(state): State<AppState>, Json(body): Json<HookBody>) -> StatusCode {
     match state.sessions.get(&body.session) {
         Some(session) => {
+            if body
+                .conversation
+                .as_deref()
+                .is_some_and(|id| session.set_conversation(id))
+            {
+                state.sessions.persist();
+            }
             session.apply_hook(
                 body.event,
                 body.agent_id

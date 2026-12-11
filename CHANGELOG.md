@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Resuming after a restart or reboot reopened the most recent conversation for every session in the same project, merging them into one. Each session now remembers its own conversation and Resume reopens exactly that one. Sessions saved by earlier versions have no remembered conversation, so Resume opens the tool's picker for them.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

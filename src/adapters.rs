@@ -23,6 +23,8 @@ pub enum Mode {
     Continue,
     /// Open the harness's own session picker.
     Pick,
+    /// Reopen one specific conversation, given by id. Never guesses "the last one".
+    Resume,
 }
 
 /// How a launched agent reports back to the daemon.
@@ -72,14 +74,26 @@ impl Harness {
         (!same).then(|| (var, dir.to_string_lossy().into_owned()))
     }
 
-    pub fn args(self, mode: Mode, reporting: &Reporting) -> Vec<String> {
+    /// `conversation` is the tool's own id: for a new Claude session it is chosen by us, for `Resume` it is required
+    /// (without one the tool's picker opens, so a wrong conversation is never resumed silently).
+    pub fn args(
+        self,
+        mode: Mode,
+        conversation: Option<&str>,
+        reporting: &Reporting,
+    ) -> Vec<String> {
         let exe = reporting.exe.to_string_lossy();
         match self {
             Harness::Claude => {
                 let mut args = match mode {
-                    Mode::New => vec![],
+                    Mode::New => conversation
+                        .map_or(vec![], |id| vec!["--session-id".to_string(), id.into()]),
                     Mode::Continue => vec!["--continue".to_string()],
                     Mode::Pick => vec!["--resume".to_string()],
+                    Mode::Resume => vec!["--resume".to_string()]
+                        .into_iter()
+                        .chain(conversation.map(String::from))
+                        .collect(),
                 };
                 args.extend(["--settings".into(), claude_hook_settings(&exe)]);
                 args
@@ -89,6 +103,10 @@ impl Harness {
                     Mode::New => vec![],
                     Mode::Continue => vec!["resume".to_string(), "--last".into()],
                     Mode::Pick => vec!["resume".to_string()],
+                    Mode::Resume => vec!["resume".to_string()]
+                        .into_iter()
+                        .chain(conversation.map(String::from))
+                        .collect(),
                 };
                 args.extend([
                     "-c".into(),
@@ -220,7 +238,7 @@ mod tests {
 
     #[test]
     fn claude_launch_injects_hooks_per_launch_and_never_edits_config() {
-        let args = Harness::Claude.args(Mode::Continue, &reporting());
+        let args = Harness::Claude.args(Mode::Continue, None, &reporting());
         assert_eq!(args[0], "--continue");
         assert_eq!(args[1], "--settings");
         let settings: serde_json::Value = serde_json::from_str(&args[2]).unwrap();
@@ -234,15 +252,40 @@ mod tests {
     }
 
     #[test]
+    fn resume_targets_one_conversation_and_falls_back_to_the_picker_without_an_id() {
+        let id = "6f53695d-a247-47aa-8325-c4d170209d1e";
+        assert_eq!(
+            Harness::Claude.args(Mode::Resume, Some(id), &reporting())[..2],
+            ["--resume", id]
+        );
+        assert_eq!(
+            Harness::Claude.args(Mode::Resume, None, &reporting())[..2],
+            ["--resume", "--settings"]
+        );
+        assert_eq!(
+            Harness::Claude.args(Mode::New, Some(id), &reporting())[..2],
+            ["--session-id", id]
+        );
+        assert_eq!(
+            Harness::Codex.args(Mode::Resume, Some(id), &reporting())[..2],
+            ["resume", id]
+        );
+        assert_eq!(
+            Harness::Codex.args(Mode::Resume, None, &reporting())[..2],
+            ["resume", "-c"]
+        );
+    }
+
+    #[test]
     fn codex_launch_overrides_notify_for_this_launch_only() {
-        let args = Harness::Codex.args(Mode::Pick, &reporting());
+        let args = Harness::Codex.args(Mode::Pick, None, &reporting());
         assert_eq!(&args[..2], ["resume", "-c"]);
         assert_eq!(args[2], r#"notify=["/opt/helm core/helm-core", "notify"]"#);
         assert_eq!(
-            Harness::Codex.args(Mode::Continue, &reporting())[..2],
+            Harness::Codex.args(Mode::Continue, None, &reporting())[..2],
             ["resume", "--last"]
         );
-        assert_eq!(Harness::Codex.args(Mode::New, &reporting())[0], "-c");
+        assert_eq!(Harness::Codex.args(Mode::New, None, &reporting())[0], "-c");
     }
 
     #[test]

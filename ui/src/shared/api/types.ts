@@ -1,5 +1,5 @@
 export type Harness = "claude" | "codex";
-export type Mode = "new" | "continue" | "pick";
+export type Mode = "new" | "continue" | "pick" | "resume";
 export type SessionState = "idle" | "working" | "needs_you" | "done" | "stopped";
 
 export interface Project {
@@ -33,6 +33,7 @@ export interface Session {
   mode: Mode;
   started_ms: number;
   name: string | null;
+  conversation: string | null;
   state: SessionState;
   state_secs: number;
   subagents: SubAgent[];
