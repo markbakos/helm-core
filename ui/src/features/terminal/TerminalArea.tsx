@@ -7,18 +7,24 @@ import { TerminalView } from "./TerminalView";
 interface Props {
   sessions: Session[];
   focusedId: string | null;
+  onShowSessions: () => void;
   onHide: (session: Session) => void;
 }
 
 /** Terminals sit in a grid that adds columns as space allows and scrolls instead of shrinking them. */
-export function TerminalArea({ sessions, focusedId, onHide }: Props) {
+export function TerminalArea({ sessions, focusedId, onShowSessions, onHide }: Props) {
   // Bring a terminal that was just opened or chosen into view.
   useEffect(() => {
     if (focusedId) document.getElementById(`pane-${focusedId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focusedId]);
 
   if (sessions.length === 0) {
-    return <p className="stage-empty">Open a session from the list, or start a new one.</p>;
+    return (
+      <div className="stage-empty">
+        <p>No terminal is open.</p>
+        <button onClick={onShowSessions}>Show sessions</button>
+      </div>
+    );
   }
   return (
     <div className="panes">

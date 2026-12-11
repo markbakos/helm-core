@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../shared/api/client";
+import { isBoolean, usePersistentState } from "../shared/hooks/usePersistentState";
 import type { Overview, Session } from "../shared/api/types";
 import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
 import { SessionRail } from "../features/sessions/SessionRail";
@@ -21,6 +22,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [view, setView] = useState<View>(overview.profiles.length === 0 || overview.projects.length === 0 ? "setup" : "terminals");
+  const [isRailOpen, setIsRailOpen] = usePersistentState("helm-core.rail-open", false, isBoolean);
   const [isLaunching, setIsLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,8 +68,16 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
   const isSetUp = overview.profiles.length > 0 && overview.projects.length > 0;
 
   return (
-    <div className="app">
+    <div className={`app ${isRailOpen ? "app-rail-open" : ""}`}>
       <header className="topbar">
+        <button className="rail-toggle" onClick={() => setIsRailOpen((open) => !open)} aria-expanded={isRailOpen} aria-controls="session-rail">
+          Sessions
+          {waitingCount > 0 && (
+            <span className="badge" aria-label={`${waitingCount} need you`}>
+              {waitingCount}
+            </span>
+          )}
+        </button>
         <h1>Helm Core</h1>
         <span className="muted">v{overview.version}</span>
         {isOffline && <span className="badge-warning">Daemon not reachable; retrying…</span>}
@@ -83,7 +93,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           New session
         </button>
       </header>
-      <aside className="rail" aria-label="Sessions">
+      <aside id="session-rail" className="rail" aria-label="Sessions" hidden={!isRailOpen}>
         <SessionRail sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} />
       </aside>
       <main className="stage">
@@ -98,7 +108,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
-          <TerminalArea sessions={openSessions} focusedId={focusedId} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
         )}
       </main>
       <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />
