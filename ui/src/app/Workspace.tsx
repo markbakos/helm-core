@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../shared/api/client";
-import { isBoolean, usePersistentState } from "../shared/hooks/usePersistentState";
+import { isBoolean, isStringArray, usePersistentState } from "../shared/hooks/usePersistentState";
 import type { Overview, Session } from "../shared/api/types";
 import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
 import { SessionRail } from "../features/sessions/SessionRail";
 import { dismissSession, resumeSession } from "../features/sessions/actions";
 import { needsYou } from "../features/sessions/status";
 import { SetupPanel } from "../features/setup/SetupPanel";
+import { nudge, takePlace } from "../features/terminal/arrange";
 import { TerminalArea } from "../features/terminal/TerminalArea";
 
 type View = "terminals" | "setup";
@@ -19,7 +20,7 @@ interface Props {
 
 /** The signed-in screen: session list on the left, terminals or setup on the right. */
 export function Workspace({ overview, isOffline, onChange }: Props) {
-  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [openIds, setOpenIds] = usePersistentState<string[]>("helm-core.open-terminals", [], isStringArray);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [view, setView] = useState<View>(overview.profiles.length === 0 || overview.projects.length === 0 ? "setup" : "terminals");
   const [isRailOpen, setIsRailOpen] = usePersistentState("helm-core.rail-open", false, isBoolean);
@@ -108,7 +109,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
-          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
         )}
       </main>
       <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />

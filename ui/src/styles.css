@@ -374,6 +374,27 @@ button.primary {
   border-bottom: 1px solid var(--border);
 }
 
+.pane-header {
+  cursor: grab;
+}
+
+.pane-header button {
+  cursor: pointer;
+}
+
+.pane-dragging {
+  opacity: 0.45;
+}
+
+.pane-drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.grip {
+  color: var(--muted);
+}
+
 .pane-title {
   flex: 1;
   min-width: 0;
