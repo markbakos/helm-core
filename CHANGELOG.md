@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 
 - Projects and profiles stored in an editable `config.toml`; profiles are any folder plus a tool (Claude Code or Codex), discovered from usual locations or added by path.
