@@ -1,6 +1,7 @@
 mod adapters;
 mod api;
 mod auth;
+mod browse;
 mod client;
 mod config;
 mod error;

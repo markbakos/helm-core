@@ -114,7 +114,8 @@ impl Store {
         Ok(result)
     }
 
-    fn folder(&self, raw: &str) -> Result<PathBuf, ApiError> {
+    /// Resolves a user-typed folder (supports `~`) to an existing, canonical directory.
+    pub fn folder(&self, raw: &str) -> Result<PathBuf, ApiError> {
         let raw = raw.trim();
         let expanded = match raw.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),

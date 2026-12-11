@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::Arc};
 use axum::{
     Json, Router,
     extract::{
-        Path, State,
+        Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::StatusCode,
@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     adapters::{self, Candidate, Harness, Mode, Reporting},
     auth::{self, Guard},
+    browse::{self, Listing},
     error::ApiError,
     sessions::{Manager, Msg, Session, SessionMeta, SessionView, Spec, now_ms},
     status::HookKind,
@@ -37,6 +38,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/session", get(|| async { StatusCode::NO_CONTENT }))
         .route("/overview", get(overview))
         .route("/discover", get(discover))
+        .route("/browse", get(browse_folder))
         .route("/projects", post(add_project))
         .route(
             "/projects/{id}",
@@ -88,6 +90,24 @@ async fn discover(State(state): State<AppState>) -> Json<Vec<Candidate>> {
             })
             .collect(),
     )
+}
+
+#[derive(Deserialize)]
+struct BrowseQuery {
+    /// Folder to list; defaults to the home directory. `~` is expanded.
+    path: Option<String>,
+    #[serde(default)]
+    hidden: bool,
+}
+
+async fn browse_folder(
+    State(state): State<AppState>,
+    Query(query): Query<BrowseQuery>,
+) -> Result<Json<Listing>, ApiError> {
+    let dir = state.store.folder(query.path.as_deref().unwrap_or("~"))?;
+    let listing = browse::list(&dir, query.hidden)
+        .map_err(|error| ApiError::invalid(format!("cannot read {}: {error}", dir.display())))?;
+    Ok(Json(listing))
 }
 
 #[derive(Deserialize)]
