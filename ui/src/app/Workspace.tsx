@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { errorMessage } from "../shared/api/client";
+import type { Overview, Session } from "../shared/api/types";
+import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
+import { SessionRail } from "../features/sessions/SessionRail";
+import { dismissSession, resumeSession } from "../features/sessions/actions";
+import { needsYou } from "../features/sessions/status";
+import { SetupPanel } from "../features/setup/SetupPanel";
+import { TerminalArea } from "../features/terminal/TerminalArea";
+
+type View = "terminals" | "setup";
+
+interface Props {
+  overview: Overview;
+  isOffline: boolean;
+  onChange: () => void;
+}
+
+/** The signed-in screen: session list on the left, terminals or setup on the right. */
+export function Workspace({ overview, isOffline, onChange }: Props) {
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [columns, setColumns] = useState<1 | 2>(1);
+  const [view, setView] = useState<View>(overview.profiles.length === 0 || overview.projects.length === 0 ? "setup" : "terminals");
+  const [isLaunching, setIsLaunching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const waitingCount = needsYou(overview.sessions).length;
+  useEffect(() => {
+    document.title = waitingCount > 0 ? `(${waitingCount}) Helm Core` : "Helm Core";
+  }, [waitingCount]);
+
+  // Forget terminals whose session no longer exists.
+  const knownIds = overview.sessions.map((s) => s.id).join(",");
+  useEffect(() => {
+    setOpenIds((ids) => ids.filter((id) => knownIds.split(",").includes(id)));
+  }, [knownIds]);
+
+  const openSession = (session: Session) => {
+    setOpenIds((ids) => (ids.includes(session.id) ? ids : [...ids, session.id]));
+    setFocusedId(session.id);
+    setView("terminals");
+  };
+
+  const handleDismiss = async (session: Session) => {
+    if (session.state !== "stopped" && !window.confirm(`Stop the ${session.profile_name} session in ${session.project_name}?`)) return;
+    setError(null);
+    try {
+      await dismissSession(session.id);
+      onChange();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  const handleResume = async (session: Session) => {
+    setError(null);
+    try {
+      openSession(await resumeSession(session));
+      onChange();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  const openSessions = openIds.flatMap((id) => overview.sessions.find((s) => s.id === id) ?? []);
+  const isSetUp = overview.profiles.length > 0 && overview.projects.length > 0;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>Helm Core</h1>
+        <span className="muted">v{overview.version}</span>
+        {isOffline && <span className="badge-warning">Daemon not reachable; retrying…</span>}
+        <nav className="tabs" aria-label="Views">
+          <button aria-current={view === "terminals" ? "page" : undefined} onClick={() => setView("terminals")}>
+            Terminals
+          </button>
+          <button aria-current={view === "setup" ? "page" : undefined} onClick={() => setView("setup")}>
+            Setup
+          </button>
+        </nav>
+        {view === "terminals" && (
+          <button onClick={() => setColumns((value) => (value === 1 ? 2 : 1))} aria-label={`Show terminals in ${columns === 1 ? "two columns" : "one column"}`}>
+            {columns === 1 ? "Split" : "Single"}
+          </button>
+        )}
+        <button className="primary" onClick={() => setIsLaunching(true)}>
+          New session
+        </button>
+      </header>
+      <aside className="rail" aria-label="Sessions">
+        <SessionRail sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} />
+      </aside>
+      <main className="stage">
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {view === "setup" ? (
+          <>
+            {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}
+            <SetupPanel overview={overview} onChange={onChange} />
+          </>
+        ) : (
+          <TerminalArea sessions={openSessions} columns={columns} focusedId={focusedId} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+        )}
+      </main>
+      <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />
+    </div>
+  );
+}
