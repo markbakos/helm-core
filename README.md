@@ -6,7 +6,7 @@ A lightweight local hub for running and watching coding-agent sessions (Codex CL
 
 ## What it does
 
-- Keeps a list of your **projects** (folders) and **profiles** (a tool's settings folder, for example a second Codex or Claude Code account). Profiles are found next to the tools' usual folders or added by path; nothing is tied to particular names.
+- Keeps a list of your **projects** (folders) and **profiles** (a tool's settings folder, for example a second Codex or Claude Code account). Profiles are found next to the tools' usual folders or added by browsing to them or typing a path; nothing is tied to particular names. Projects are chosen with a folder browser that marks git repositories.
 - Starts a session for a project and profile in one click: continue the last conversation, pick a previous one with the tool's own list, or start fresh. Terminals run inside the app, can sit side by side, and keep running when you hide them or close the tab.
 - Shows what every session is doing: **working**, **needs you**, **done**, **ready** or **stopped**, with the sessions that need you at the top, in the tab title and, if you want, as a desktop notification (mutable per project).
 - For Claude Code, shows how many sub-agents a session has running and what kind. Sessions you had open when the daemon restarted come back as stopped, with a Resume button.

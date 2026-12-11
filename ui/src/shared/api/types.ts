@@ -52,3 +52,17 @@ export interface Candidate {
   dir: string;
   name: string;
 }
+
+export interface FolderEntry {
+  name: string;
+  path: string;
+  git: boolean;
+  harness: Harness | null;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  entries: FolderEntry[];
+  truncated: boolean;
+}

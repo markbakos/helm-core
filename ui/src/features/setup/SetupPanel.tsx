@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../shared/api/client";
 import type { Candidate, Harness, Overview } from "../../shared/api/types";
+import { FolderPicker } from "../../shared/ui/FolderPicker";
 
 const HARNESS_LABEL: Record<Harness, string> = { claude: "Claude Code", codex: "Codex" };
 
@@ -61,6 +62,7 @@ function ProfilesSection({ overview, run }: SectionProps) {
   const [dir, setDir] = useState("");
   const [harness, setHarness] = useState<Harness | "">("");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [isBrowsing, setIsBrowsing] = useState(false);
 
   useEffect(() => {
     let isCurrent = true;
@@ -113,7 +115,12 @@ function ProfilesSection({ overview, run }: SectionProps) {
       >
         <label>
           Folder
-          <input value={dir} onChange={(event) => setDir(event.target.value)} placeholder="~/.codex-work" required />
+          <span className="field-row">
+            <input value={dir} onChange={(event) => setDir(event.target.value)} placeholder="~/.codex-work" required />
+            <button type="button" onClick={() => setIsBrowsing(true)}>
+              Browse…
+            </button>
+          </span>
         </label>
         <label>
           Tool
@@ -125,6 +132,16 @@ function ProfilesSection({ overview, run }: SectionProps) {
         </label>
         <button type="submit">Add profile</button>
       </form>
+      <FolderPicker
+        isOpen={isBrowsing}
+        title="Choose a profile folder"
+        startPath={dir}
+        onSelect={(path) => {
+          setDir(path);
+          setIsBrowsing(false);
+        }}
+        onClose={() => setIsBrowsing(false)}
+      />
     </section>
   );
 }
@@ -132,6 +149,7 @@ function ProfilesSection({ overview, run }: SectionProps) {
 function ProjectsSection({ overview, run }: SectionProps) {
   const [path, setPath] = useState("");
   const [profile, setProfile] = useState("");
+  const [isBrowsing, setIsBrowsing] = useState(false);
 
   return (
     <section aria-labelledby="projects-heading">
@@ -176,7 +194,12 @@ function ProjectsSection({ overview, run }: SectionProps) {
       >
         <label>
           Folder
-          <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/projects/my-app" required />
+          <span className="field-row">
+            <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/projects/my-app" required />
+            <button type="button" onClick={() => setIsBrowsing(true)}>
+              Browse…
+            </button>
+          </span>
         </label>
         <label>
           Default profile
@@ -191,6 +214,16 @@ function ProjectsSection({ overview, run }: SectionProps) {
         </label>
         <button type="submit">Add project</button>
       </form>
+      <FolderPicker
+        isOpen={isBrowsing}
+        title="Choose a project folder"
+        startPath={path}
+        onSelect={(selected) => {
+          setPath(selected);
+          setIsBrowsing(false);
+        }}
+        onClose={() => setIsBrowsing(false)}
+      />
     </section>
   );
 }

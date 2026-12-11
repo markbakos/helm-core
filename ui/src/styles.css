@@ -461,3 +461,66 @@ button.primary {
     grid-template-columns: minmax(0, 1fr) !important; /* overrides the inline column count */
   }
 }
+
+/* Folder picker */
+.picker {
+  width: min(560px, 94vw);
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.crumbs button[aria-current="location"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.crumbs button:nth-child(n + 3)::before {
+  content: "/";
+  margin-right: 6px;
+  color: var(--border);
+}
+
+.folder-list {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.folder {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 6px var(--space-3);
+}
+
+.folder:hover {
+  background: var(--surface-2);
+}
+
+.folder-empty {
+  padding: var(--space-3);
+}
+
+.tag {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 7px;
+}
+
+.field-row {
+  display: flex;
+  gap: var(--space-2);
+}
