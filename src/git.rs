@@ -1,0 +1,984 @@
+//! The git workbench: runs the user's own `git` in a registered project and reads its output.
+//!
+//! Commands always get an argument array (never a shell), paths come after `--` and are taken
+//! literally, nothing is forced, and a command that hangs or prompts is stopped. Reading never
+//! takes git's optional locks, so looking at a repository does not disturb an agent working in it.
+
+use std::{path::Path, process::Stdio, time::Duration};
+
+use serde::Serialize;
+use tokio::process::Command;
+
+use crate::error::ApiError;
+
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_DIFF_BYTES: usize = 512 * 1024;
+const MAX_UNPUSHED: usize = 100;
+
+struct Output {
+    stdout: Vec<u8>,
+    ok: bool,
+    message: String,
+}
+
+async fn run(repo: &Path, args: &[&str], timeout: Duration) -> Result<Output, ApiError> {
+    let mut command = Command::new("git");
+    command
+        .current_dir(repo)
+        .arg("--literal-pathspecs")
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let child = command.output();
+    let output = match tokio::time::timeout(timeout, child).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ApiError::invalid("git is not installed or not on PATH"));
+        }
+        Ok(Err(error)) => return Err(anyhow::Error::from(error).into()),
+        Err(_) => {
+            return Err(ApiError::invalid(format!(
+                "git {} did not finish within {} seconds and was stopped",
+                args.first().copied().unwrap_or(""),
+                timeout.as_secs()
+            )));
+        }
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stdout_text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    Ok(Output {
+        ok: output.status.success(),
+        message: if stderr.is_empty() {
+            stdout_text
+        } else {
+            stderr
+        },
+        stdout: output.stdout,
+    })
+}
+
+/// Runs git and turns a failure into the message git itself printed.
+async fn must(repo: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, ApiError> {
+    let output = run(repo, args, timeout).await?;
+    if output.ok {
+        Ok(output.stdout)
+    } else {
+        Err(ApiError::invalid(format!(
+            "git {}: {}",
+            args.first().copied().unwrap_or(""),
+            output.message
+        )))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Untracked,
+    Conflicted,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Change {
+    pub path: String,
+    /// Where a renamed file came from.
+    pub from: Option<String>,
+    pub kind: Kind,
+    /// Some part of the change is already staged (shown, but it does not decide what a commit contains).
+    pub staged: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Commit {
+    pub id: String,
+    pub author: String,
+    pub when: i64,
+    pub subject: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    /// `None` when HEAD is detached.
+    pub branch: Option<String>,
+    /// Short commit id of HEAD, if the repository has any commit.
+    pub head: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub changes: Vec<Change>,
+    /// Commits that exist only here: ahead of the upstream, or on no remote when there is no upstream.
+    pub unpushed: Vec<Commit>,
+}
+
+fn kind_of(x: char, y: char) -> Kind {
+    if x == 'D' || y == 'D' {
+        Kind::Deleted
+    } else if x == 'R' || y == 'R' || x == 'C' || y == 'C' {
+        Kind::Renamed
+    } else if x == 'A' || y == 'A' {
+        Kind::Added
+    } else {
+        Kind::Modified
+    }
+}
+
+#[derive(Default)]
+struct Parsed {
+    branch: Option<String>,
+    head: Option<String>,
+    upstream: Option<String>,
+    ahead: u32,
+    behind: u32,
+    changes: Vec<Change>,
+}
+
+/// Parses `git status --porcelain=v2 -z --branch`.
+fn parse_status(raw: &[u8]) -> Parsed {
+    let text = String::from_utf8_lossy(raw);
+    let mut tokens = text.split('\0');
+    let mut parsed = Parsed::default();
+    while let Some(token) = tokens.next() {
+        if let Some(header) = token.strip_prefix("# ") {
+            let (key, value) = header.split_once(' ').unwrap_or((header, ""));
+            match key {
+                "branch.oid" if value != "(initial)" => {
+                    parsed.head = Some(value.chars().take(8).collect())
+                }
+                "branch.head" if value != "(detached)" => parsed.branch = Some(value.to_owned()),
+                "branch.upstream" => parsed.upstream = Some(value.to_owned()),
+                "branch.ab" => {
+                    let mut numbers = value
+                        .split(' ')
+                        .filter_map(|n| n.trim_start_matches(['+', '-']).parse().ok());
+                    parsed.ahead = numbers.next().unwrap_or(0);
+                    parsed.behind = numbers.next().unwrap_or(0);
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let mut fields = token.splitn(2, ' ');
+        match (fields.next(), fields.next()) {
+            (Some("?"), Some(path)) => parsed.changes.push(Change {
+                path: path.to_owned(),
+                from: None,
+                kind: Kind::Untracked,
+                staged: false,
+            }),
+            (Some("1"), Some(rest)) => {
+                // XY sub mH mI mW hH hI path
+                let parts: Vec<&str> = rest.splitn(8, ' ').collect();
+                if let [xy, .., path] = parts[..] {
+                    let (x, y) = (
+                        xy.chars().next().unwrap_or('.'),
+                        xy.chars().nth(1).unwrap_or('.'),
+                    );
+                    parsed.changes.push(Change {
+                        path: path.to_owned(),
+                        from: None,
+                        kind: kind_of(x, y),
+                        staged: x != '.',
+                    });
+                }
+            }
+            (Some("2"), Some(rest)) => {
+                // XY sub mH mI mW hH hI Xscore path, then the original path as the next token
+                let parts: Vec<&str> = rest.splitn(9, ' ').collect();
+                let from = tokens.next().map(str::to_owned);
+                if let [xy, .., path] = parts[..] {
+                    let (x, y) = (
+                        xy.chars().next().unwrap_or('.'),
+                        xy.chars().nth(1).unwrap_or('.'),
+                    );
+                    parsed.changes.push(Change {
+                        path: path.to_owned(),
+                        from,
+                        kind: kind_of(x, y),
+                        staged: x != '.',
+                    });
+                }
+            }
+            (Some("u"), Some(rest)) => {
+                if let Some(path) = rest.splitn(10, ' ').last() {
+                    parsed.changes.push(Change {
+                        path: path.to_owned(),
+                        from: None,
+                        kind: Kind::Conflicted,
+                        staged: false,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    parsed.changes.sort_by_key(|c| c.path.to_lowercase());
+    parsed
+}
+
+fn parse_commits(raw: &[u8]) -> Vec<Commit> {
+    String::from_utf8_lossy(raw)
+        .split('\0')
+        .filter_map(|record| {
+            let mut f = record.trim_start_matches('\n').split('\u{1f}');
+            Some(Commit {
+                id: f.next().filter(|id| !id.is_empty())?.to_owned(),
+                author: f.next()?.to_owned(),
+                when: f.next()?.parse().ok()?,
+                subject: f.next()?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+const LOG_FORMAT: &str = "--format=%H%x1f%an%x1f%at%x1f%s";
+
+pub async fn status(repo: &Path) -> Result<Status, ApiError> {
+    if !repo.is_dir() {
+        return Err(ApiError::invalid(format!(
+            "{} no longer exists",
+            repo.display()
+        )));
+    }
+    let raw = run(
+        repo,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ],
+        READ_TIMEOUT,
+    )
+    .await?;
+    if !raw.ok {
+        return Err(ApiError::invalid(
+            if raw.message.contains("not a git repository") {
+                "this folder is not a git repository".to_owned()
+            } else {
+                format!("git status: {}", raw.message)
+            },
+        ));
+    }
+    let parsed = parse_status(&raw.stdout);
+    let max = format!("--max-count={MAX_UNPUSHED}");
+    let unpushed = match (&parsed.head, &parsed.upstream) {
+        (None, _) => Vec::new(),
+        (Some(_), Some(_)) => {
+            must(
+                repo,
+                &["log", "-z", LOG_FORMAT, &max, "@{upstream}..HEAD"],
+                READ_TIMEOUT,
+            )
+            .await?
+        }
+        (Some(_), None) => {
+            must(
+                repo,
+                &["log", "-z", LOG_FORMAT, &max, "HEAD", "--not", "--remotes"],
+                READ_TIMEOUT,
+            )
+            .await?
+        }
+    };
+    Ok(Status {
+        branch: parsed.branch,
+        head: parsed.head,
+        upstream: parsed.upstream,
+        ahead: parsed.ahead,
+        behind: parsed.behind,
+        changes: parsed.changes,
+        unpushed: parse_commits(&unpushed),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct Diff {
+    pub text: String,
+    pub truncated: bool,
+}
+
+fn cap(mut bytes: Vec<u8>) -> Diff {
+    let truncated = bytes.len() > MAX_DIFF_BYTES;
+    bytes.truncate(MAX_DIFF_BYTES);
+    Diff {
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+        truncated,
+    }
+}
+
+/// The change to one file in the working folder compared with the last commit (staged and unstaged together).
+pub async fn file_diff(repo: &Path, change: &Change, has_commits: bool) -> Result<Diff, ApiError> {
+    // A new file is shown against nothing; `--no-index` exits with 1 when the files differ, which is expected.
+    if change.kind == Kind::Untracked || !has_commits {
+        let output = run(
+            repo,
+            &[
+                "diff",
+                "--no-index",
+                "--no-color",
+                "--",
+                "/dev/null",
+                &change.path,
+            ],
+            READ_TIMEOUT,
+        )
+        .await?;
+        return Ok(cap(output.stdout));
+    }
+    let mut args = vec!["diff", "HEAD", "--no-color", "-M", "--"];
+    if let Some(from) = &change.from {
+        args.push(from);
+    }
+    args.push(&change.path);
+    Ok(cap(must(repo, &args, READ_TIMEOUT).await?))
+}
+
+fn is_commit_id(id: &str) -> bool {
+    (7..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommitFile {
+    pub status: String,
+    pub path: String,
+}
+
+/// The files a commit touched.
+pub async fn commit_files(repo: &Path, id: &str) -> Result<Vec<CommitFile>, ApiError> {
+    if !is_commit_id(id) {
+        return Err(ApiError::invalid("not a commit id"));
+    }
+    let raw = must(
+        repo,
+        &["show", "--format=", "--name-status", "-z", "-M", id],
+        READ_TIMEOUT,
+    )
+    .await?;
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let mut tokens = text.split('\0').filter(|t| !t.is_empty());
+    let mut files = Vec::new();
+    while let Some(status) = tokens.next() {
+        // Renames and copies carry two paths; show the new one.
+        let paths = if status.starts_with(['R', 'C']) { 2 } else { 1 };
+        let mut last = None;
+        for _ in 0..paths {
+            last = tokens.next();
+        }
+        if let Some(path) = last {
+            files.push(CommitFile {
+                status: status.chars().take(1).collect(),
+                path: path.to_owned(),
+            });
+        }
+    }
+    Ok(files)
+}
+
+pub async fn commit_diff(repo: &Path, id: &str, path: &str) -> Result<Diff, ApiError> {
+    if !is_commit_id(id) {
+        return Err(ApiError::invalid("not a commit id"));
+    }
+    Ok(cap(must(
+        repo,
+        &["show", "--format=", "--no-color", "-M", id, "--", path],
+        READ_TIMEOUT,
+    )
+    .await?))
+}
+
+/// Local branches with how they relate to their upstream.
+#[derive(Debug, Serialize)]
+pub struct Branch {
+    pub name: String,
+    pub current: bool,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+pub async fn branches(repo: &Path) -> Result<Vec<Branch>, ApiError> {
+    let format =
+        "--format=%(HEAD)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)";
+    let raw = must(repo, &["for-each-ref", format, "refs/heads"], READ_TIMEOUT).await?;
+    Ok(String::from_utf8_lossy(&raw)
+        .lines()
+        .filter_map(|line| {
+            let mut f = line.split('\u{1f}');
+            let current = f.next()? == "*";
+            let name = f.next()?.to_owned();
+            let upstream = f.next().filter(|u| !u.is_empty()).map(str::to_owned);
+            let track = f.next().unwrap_or("");
+            let count = |word: &str| {
+                track
+                    .split(", ")
+                    .find_map(|part| part.strip_prefix(word))
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(0)
+            };
+            Some(Branch {
+                name,
+                current,
+                upstream,
+                ahead: count("ahead "),
+                behind: count("behind "),
+            })
+        })
+        .collect())
+}
+
+/// Commits exactly the given files (whatever their staged state) and leaves every other change as it was.
+/// `paths` must be changes that exist right now; anything else is refused.
+pub async fn commit(
+    repo: &Path,
+    message: &str,
+    paths: &[String],
+    amend: bool,
+) -> Result<(), ApiError> {
+    let message = message.trim();
+    if message.is_empty() && !amend {
+        return Err(ApiError::invalid("write a commit message"));
+    }
+    if paths.is_empty() && !amend {
+        return Err(ApiError::invalid("select at least one file to commit"));
+    }
+    let current = status(repo).await?;
+    let mut selected: Vec<&Change> = Vec::new();
+    for path in paths {
+        let change = current
+            .changes
+            .iter()
+            .find(|c| &c.path == path)
+            .ok_or_else(|| {
+                ApiError::conflict(format!(
+                    "{path} has changed on disk; refresh and select again"
+                ))
+            })?;
+        if change.kind == Kind::Conflicted {
+            return Err(ApiError::invalid(format!(
+                "{path} has unresolved conflicts"
+            )));
+        }
+        selected.push(change);
+    }
+    // New files must be known to git before they can be committed alone.
+    let new: Vec<&str> = selected
+        .iter()
+        .filter(|c| c.kind == Kind::Untracked)
+        .map(|c| c.path.as_str())
+        .collect();
+    if !new.is_empty() {
+        let mut args = vec!["add", "--"];
+        args.extend(new);
+        must(repo, &args, READ_TIMEOUT).await?;
+    }
+    // A renamed file must be committed as both of its paths or git would split the rename.
+    let mut pathspec: Vec<&str> = Vec::new();
+    for change in &selected {
+        pathspec.push(&change.path);
+        if let Some(from) = &change.from {
+            pathspec.push(from);
+        }
+    }
+    let mut args = vec!["commit"];
+    if amend {
+        args.push("--amend");
+        if message.is_empty() {
+            args.push("--no-edit");
+        }
+    }
+    if !message.is_empty() {
+        args.extend(["-m", message]);
+    }
+    if !pathspec.is_empty() {
+        args.extend(["--only", "--"]);
+        args.extend(pathspec);
+    }
+    must(repo, &args, NETWORK_TIMEOUT).await?;
+    Ok(())
+}
+
+/// Throws away one file's changes. A patch of what is lost is saved in `backup_dir` first, and the
+/// discard is refused if that patch cannot be complete.
+pub async fn discard(
+    repo: &Path,
+    path: &str,
+    backup_dir: &Path,
+) -> Result<std::path::PathBuf, ApiError> {
+    let current = status(repo).await?;
+    let change = current
+        .changes
+        .iter()
+        .find(|c| c.path == path)
+        .ok_or_else(|| ApiError::conflict(format!("{path} has changed on disk; refresh first")))?;
+    if change.kind == Kind::Conflicted {
+        return Err(ApiError::invalid(
+            "resolve the conflict in a terminal first",
+        ));
+    }
+    let diff = file_diff(repo, change, current.head.is_some()).await?;
+    if diff.truncated {
+        return Err(ApiError::invalid(
+            "this change is too large to back up, so it will not be discarded here",
+        ));
+    }
+    std::fs::create_dir_all(backup_dir).map_err(anyhow::Error::from)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let name: String = path
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let backup = backup_dir.join(format!("{stamp}-{name}.patch"));
+    std::fs::write(&backup, diff.text).map_err(anyhow::Error::from)?;
+    match change.kind {
+        Kind::Untracked => std::fs::remove_file(repo.join(path)).map_err(anyhow::Error::from)?,
+        Kind::Added => {
+            must(repo, &["rm", "-f", "--", path], READ_TIMEOUT).await?;
+        }
+        Kind::Renamed => {
+            must(repo, &["rm", "-f", "--", path], READ_TIMEOUT).await?;
+            if let Some(from) = &change.from {
+                must(
+                    repo,
+                    &[
+                        "restore",
+                        "--source=HEAD",
+                        "--staged",
+                        "--worktree",
+                        "--",
+                        from,
+                    ],
+                    READ_TIMEOUT,
+                )
+                .await?;
+            }
+        }
+        _ => {
+            must(
+                repo,
+                &[
+                    "restore",
+                    "--source=HEAD",
+                    "--staged",
+                    "--worktree",
+                    "--",
+                    path,
+                ],
+                READ_TIMEOUT,
+            )
+            .await?;
+        }
+    }
+    Ok(backup)
+}
+
+pub async fn push(repo: &Path) -> Result<String, ApiError> {
+    let current = status(repo).await?;
+    let Some(branch) = current.branch else {
+        return Err(ApiError::invalid(
+            "HEAD is detached; switch to a branch before pushing",
+        ));
+    };
+    let output = if current.upstream.is_some() {
+        must(repo, &["push"], NETWORK_TIMEOUT).await?
+    } else {
+        let remotes = must(repo, &["remote"], READ_TIMEOUT).await?;
+        let remotes = String::from_utf8_lossy(&remotes).into_owned();
+        let remote = match remotes.lines().collect::<Vec<_>>()[..] {
+            [] => {
+                return Err(ApiError::invalid(
+                    "this repository has no remote to push to",
+                ));
+            }
+            [only] => only,
+            ref many if many.contains(&"origin") => "origin",
+            _ => {
+                return Err(ApiError::invalid(
+                    "several remotes and none is called origin; set an upstream in a terminal once",
+                ));
+            }
+        };
+        must(
+            repo,
+            &["push", "--set-upstream", remote, &branch],
+            NETWORK_TIMEOUT,
+        )
+        .await?
+    };
+    Ok(String::from_utf8_lossy(&output).into_owned())
+}
+
+pub async fn fetch(repo: &Path) -> Result<(), ApiError> {
+    must(repo, &["fetch", "--prune"], NETWORK_TIMEOUT)
+        .await
+        .map(|_| ())
+}
+
+/// Fast-forward only: it never creates a merge commit or touches local work it cannot safely update.
+pub async fn pull(repo: &Path) -> Result<(), ApiError> {
+    must(repo, &["pull", "--ff-only"], NETWORK_TIMEOUT)
+        .await
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::PathBuf};
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn repo(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("helm-core-git-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["config", "user.name", "Tester"]);
+        git(&dir, &["config", "user.email", "t@example.com"]);
+        git(&dir, &["config", "commit.gpgsign", "false"]);
+        dir
+    }
+
+    fn write(dir: &Path, name: &str, text: &str) {
+        if let Some(parent) = dir.join(name).parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(dir.join(name), text).unwrap();
+    }
+
+    #[test]
+    fn parses_every_kind_of_status_record_including_odd_names() {
+        let raw = b"# branch.oid 0123456789abcdef\0# branch.head feature/x\0# branch.upstream origin/feature/x\0# branch.ab +2 -1\0\
+1 .M N... 100644 100644 100644 aaaa bbbb src/a file.rs\0\
+1 A. N... 000000 100644 100644 0000 cccc new.rs\0\
+1 .D N... 100644 100644 000000 aaaa 0000 gone.rs\0\
+2 R. N... 100644 100644 100644 aaaa bbbb R100 renamed.rs\0old name.rs\0\
+u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs\0\
+? caf\xc3\xa9.txt\0";
+        let p = parse_status(raw);
+        assert_eq!(
+            (
+                p.branch.as_deref(),
+                p.head.as_deref(),
+                p.upstream.as_deref(),
+                p.ahead,
+                p.behind
+            ),
+            (
+                Some("feature/x"),
+                Some("01234567"),
+                Some("origin/feature/x"),
+                2,
+                1
+            )
+        );
+        let by = |path: &str| p.changes.iter().find(|c| c.path == path).unwrap();
+        assert_eq!(by("src/a file.rs").kind, Kind::Modified);
+        assert!(!by("src/a file.rs").staged && by("new.rs").staged);
+        assert_eq!(by("new.rs").kind, Kind::Added);
+        assert_eq!(by("gone.rs").kind, Kind::Deleted);
+        assert_eq!(
+            (by("renamed.rs").kind, by("renamed.rs").from.as_deref()),
+            (Kind::Renamed, Some("old name.rs"))
+        );
+        assert_eq!(by("both.rs").kind, Kind::Conflicted);
+        assert_eq!(by("café.txt").kind, Kind::Untracked);
+        assert_eq!(p.changes.len(), 6);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_is_not_a_repository_says_so() {
+        let dir = std::env::temp_dir().join(format!("helm-core-git-plain-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // GIT_CEILING_DIRECTORIES is not set by `run`, so make sure no parent repository is found.
+        let error = status(&dir).await.unwrap_err();
+        assert!(
+            error.1.contains("not a git repository")
+                || dir.ancestors().any(|a| a.join(".git").exists())
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn status_lists_staged_unstaged_and_new_files_together() {
+        let dir = repo("status");
+        write(&dir, "a.txt", "one\n");
+        write(&dir, "b.txt", "one\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "first"]);
+        write(&dir, "a.txt", "two\n");
+        git(&dir, &["add", "a.txt"]);
+        write(&dir, "b.txt", "two\n");
+        write(&dir, "dir/new file.txt", "x\n");
+        let s = status(&dir).await.unwrap();
+        assert_eq!(s.branch.as_deref(), Some("main"));
+        let names: Vec<_> = s
+            .changes
+            .iter()
+            .map(|c| (c.path.as_str(), c.kind, c.staged))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("a.txt", Kind::Modified, true),
+                ("b.txt", Kind::Modified, false),
+                ("dir/new file.txt", Kind::Untracked, false)
+            ]
+        );
+        assert_eq!(
+            s.unpushed.len(),
+            1,
+            "no remote yet, so the one commit is unpushed"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn committing_a_selection_leaves_everything_else_alone() {
+        let dir = repo("commit");
+        write(&dir, "a.txt", "1\n");
+        write(&dir, "b.txt", "1\n");
+        write(&dir, "c.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "a.txt", "2\n");
+        write(&dir, "b.txt", "2\n");
+        git(&dir, &["add", "b.txt"]); // staged but not selected: must stay staged and uncommitted
+        write(&dir, "c.txt", "2\n");
+        write(&dir, "new.txt", "n\n");
+        commit(
+            &dir,
+            "  Change a and add new  ",
+            &["a.txt".into(), "new.txt".into()],
+            false,
+        )
+        .await
+        .unwrap();
+        let s = status(&dir).await.unwrap();
+        let left: Vec<_> = s
+            .changes
+            .iter()
+            .map(|c| (c.path.as_str(), c.staged))
+            .collect();
+        assert_eq!(left, [("b.txt", true), ("c.txt", false)]);
+        let log = must(
+            &dir,
+            &["log", "-1", "--format=%s", "--name-only"],
+            READ_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        let log = String::from_utf8_lossy(&log).into_owned();
+        assert!(
+            log.starts_with("Change a and add new\n")
+                && log.contains("a.txt")
+                && log.contains("new.txt")
+                && !log.contains("b.txt"),
+            "{log}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_commit_refuses_empty_input_stale_paths_and_conflicts() {
+        let dir = repo("refuse");
+        write(&dir, "a.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "a.txt", "2\n");
+        assert!(
+            commit(&dir, "", &["a.txt".into()], false)
+                .await
+                .unwrap_err()
+                .1
+                .contains("message")
+        );
+        assert!(
+            commit(&dir, "m", &[], false)
+                .await
+                .unwrap_err()
+                .1
+                .contains("at least one")
+        );
+        assert_eq!(
+            commit(&dir, "m", &["--all".into()], false)
+                .await
+                .unwrap_err()
+                .0,
+            axum::http::StatusCode::CONFLICT
+        );
+        assert_eq!(
+            commit(&dir, "m", &["../outside".into()], false)
+                .await
+                .unwrap_err()
+                .0,
+            axum::http::StatusCode::CONFLICT
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn renames_are_committed_as_renames() {
+        let dir = repo("rename");
+        write(&dir, "old.txt", "same content here\nline two\nline three\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        git(&dir, &["mv", "old.txt", "new.txt"]);
+        let s = status(&dir).await.unwrap();
+        assert_eq!(
+            (s.changes[0].kind, s.changes[0].from.as_deref()),
+            (Kind::Renamed, Some("old.txt"))
+        );
+        commit(&dir, "rename", &["new.txt".into()], false)
+            .await
+            .unwrap();
+        let id = String::from_utf8(
+            must(&dir, &["rev-parse", "HEAD"], READ_TIMEOUT)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let files = commit_files(&dir, id.trim()).await.unwrap();
+        assert_eq!(
+            (files[0].status.as_str(), files[0].path.as_str()),
+            ("R", "new.txt")
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn push_sets_the_upstream_once_and_ahead_behind_follow() {
+        let remote = repo("remote");
+        git(&remote, &["config", "receive.denyCurrentBranch", "ignore"]);
+        let dir = repo("pusher");
+        git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        write(&dir, "a.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "one"]);
+        assert!(status(&dir).await.unwrap().upstream.is_none());
+        push(&dir).await.unwrap();
+        let s = status(&dir).await.unwrap();
+        assert_eq!(
+            (s.upstream.as_deref(), s.ahead, s.unpushed.len()),
+            (Some("origin/main"), 0, 0)
+        );
+        write(&dir, "a.txt", "2\n");
+        commit(&dir, "two", &["a.txt".into()], false).await.unwrap();
+        let s = status(&dir).await.unwrap();
+        assert_eq!(
+            (s.ahead, s.unpushed.len(), s.unpushed[0].subject.as_str()),
+            (1, 1, "two")
+        );
+        push(&dir).await.unwrap();
+        assert_eq!(status(&dir).await.unwrap().ahead, 0);
+        let b = branches(&dir).await.unwrap();
+        assert_eq!(
+            (b[0].name.as_str(), b[0].current, b[0].upstream.as_deref()),
+            ("main", true, Some("origin/main"))
+        );
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&remote).unwrap();
+    }
+
+    #[tokio::test]
+    async fn diffs_cover_changed_new_and_committed_files() {
+        let dir = repo("diff");
+        write(&dir, "a.txt", "one\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "a.txt", "two\n");
+        write(&dir, "n.txt", "fresh\n");
+        let s = status(&dir).await.unwrap();
+        let find = |p: &str| s.changes.iter().find(|c| c.path == p).unwrap().clone();
+        let d = file_diff(&dir, &find("a.txt"), true).await.unwrap();
+        assert!(d.text.contains("-one") && d.text.contains("+two"));
+        let d = file_diff(&dir, &find("n.txt"), true).await.unwrap();
+        assert!(d.text.contains("+fresh") && d.text.contains("new file"));
+        git(&dir, &["commit", "-qam", "edit"]);
+        let id = String::from_utf8(
+            must(&dir, &["rev-parse", "HEAD"], READ_TIMEOUT)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let d = commit_diff(&dir, id.trim(), "a.txt").await.unwrap();
+        assert!(d.text.contains("+two"));
+        assert!(commit_diff(&dir, "--help", "a.txt").await.is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn discard_saves_a_patch_then_restores_modified_new_and_added_files() {
+        let dir = repo("discard");
+        let backups = std::env::temp_dir().join(format!(
+            "helm-core-git-discard-backups-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&backups);
+        write(&dir, "a.txt", "keep\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "a.txt", "lose this\n");
+        write(&dir, "u.txt", "untracked\n");
+        write(&dir, "s.txt", "staged new\n");
+        git(&dir, &["add", "s.txt"]);
+        for path in ["a.txt", "u.txt", "s.txt"] {
+            let patch = discard(&dir, path, &backups).await.unwrap();
+            assert!(fs::metadata(&patch).unwrap().len() > 0, "{path}");
+        }
+        assert!(status(&dir).await.unwrap().changes.is_empty());
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "keep\n");
+        let saved: String = fs::read_dir(&backups)
+            .unwrap()
+            .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        assert!(
+            saved.contains("lose this")
+                && saved.contains("untracked")
+                && saved.contains("staged new")
+        );
+        assert_eq!(
+            discard(&dir, "a.txt", &backups).await.unwrap_err().0,
+            axum::http::StatusCode::CONFLICT
+        );
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&backups).unwrap();
+    }
+}

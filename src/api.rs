@@ -54,6 +54,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         )
         .route("/sessions/{id}/ws", get(terminal_socket))
         .route("/hook", post(hook))
+        .merge(crate::git_api::routes())
         .layer(from_fn_with_state(state.guard.clone(), auth::require_token))
 }
 
