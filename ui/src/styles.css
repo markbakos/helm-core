@@ -586,3 +586,254 @@ button.primary {
   display: flex;
   gap: var(--space-2);
 }
+
+/* Git workbench */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.git-view {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--space-4);
+  flex: 1;
+  min-height: 0;
+}
+
+.git-projects {
+  overflow-y: auto;
+}
+
+.git-projects ul,
+.change-list,
+.commit-list,
+.commit-files,
+.branch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.git-project {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  padding: var(--space-2) var(--space-3);
+}
+
+.git-project[aria-current="true"] {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.git-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.git-summary-name {
+  font-weight: 600;
+}
+
+.git-summary-detail {
+  font-size: 12px;
+}
+
+.git-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.git-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.git-head h2 {
+  margin: 0;
+}
+
+.git-branch {
+  font-family: ui-monospace, monospace;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+
+.git-head-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.git-columns {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: var(--space-4);
+  flex: 1;
+  min-height: 0;
+}
+
+.git-left,
+.git-right {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.git-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.git-panel h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.git-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.git-panel-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.change-list li,
+.commit-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.change-list li:hover,
+.change-selected {
+  background: var(--surface-2);
+}
+
+.change-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 3px 4px;
+}
+
+.change-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.kind {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  width: 1.2em;
+  text-align: center;
+  color: var(--muted);
+}
+
+.kind-modified { color: var(--accent); }
+.kind-added, .kind-untracked { color: var(--ok); }
+.kind-deleted, .kind-conflicted { color: var(--danger); }
+.kind-renamed { color: var(--warn); }
+
+.commit-message {
+  width: 100%;
+  margin-top: var(--space-3);
+  resize: vertical;
+  font: inherit;
+}
+
+.commit-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.commit-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 4px;
+}
+
+.commit-subject {
+  font-weight: 600;
+}
+
+.commit-files {
+  padding-left: var(--space-4);
+}
+
+.branch-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px 4px;
+}
+
+.branch-list li[aria-current="true"] .branch-name {
+  font-weight: 700;
+}
+
+.diff {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.diff-path {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-family: ui-monospace, monospace;
+}
+
+.diff pre {
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.diff-line {
+  display: block;
+  padding: 0 var(--space-3);
+  white-space: pre;
+}
+
+.diff-add { background: rgba(63, 185, 80, 0.15); }
+.diff-del { background: rgba(248, 81, 73, 0.15); }
+.diff-hunk { color: var(--accent); }
+.diff-meta { color: var(--muted); }
+.diff-empty { padding: var(--space-4); }

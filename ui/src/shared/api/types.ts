@@ -68,3 +68,48 @@ export interface FolderListing {
   entries: FolderEntry[];
   truncated: boolean;
 }
+
+export type ChangeKind = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflicted";
+
+export interface GitChange {
+  path: string;
+  from: string | null;
+  kind: ChangeKind;
+  staged: boolean;
+}
+
+export interface GitCommit {
+  id: string;
+  author: string;
+  when: number;
+  subject: string;
+}
+
+export interface GitStatus {
+  branch: string | null;
+  head: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  changes: GitChange[];
+  unpushed: GitCommit[];
+  agent_working: boolean;
+}
+
+export interface GitBranch {
+  name: string;
+  current: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+}
+
+export interface GitDiff {
+  text: string;
+  truncated: boolean;
+}
+
+export interface GitCommitFile {
+  status: string;
+  path: string;
+}

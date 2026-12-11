@@ -7,11 +7,12 @@ import { SessionRail } from "../features/sessions/SessionRail";
 import { dismissSession, renameSession, resumeSession } from "../features/sessions/actions";
 import { displayName } from "../features/sessions/sessionName";
 import { needsYou } from "../features/sessions/status";
+import { GitView } from "../features/git/GitView";
 import { SetupPanel } from "../features/setup/SetupPanel";
 import { nudge, takePlace } from "../features/terminal/arrange";
 import { TerminalArea } from "../features/terminal/TerminalArea";
 
-type View = "terminals" | "setup";
+type View = "terminals" | "projects" | "setup";
 
 interface Props {
   overview: Overview;
@@ -97,6 +98,9 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           <button aria-current={view === "terminals" ? "page" : undefined} onClick={() => setView("terminals")}>
             Terminals
           </button>
+          <button aria-current={view === "projects" ? "page" : undefined} onClick={() => setView("projects")}>
+            Projects
+          </button>
           <button aria-current={view === "setup" ? "page" : undefined} onClick={() => setView("setup")}>
             Setup
           </button>
@@ -114,7 +118,9 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             {error}
           </p>
         )}
-        {view === "setup" ? (
+        {view === "projects" ? (
+          <GitView projects={overview.projects} />
+        ) : view === "setup" ? (
           <>
             {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}
             <SetupPanel overview={overview} onChange={onChange} />

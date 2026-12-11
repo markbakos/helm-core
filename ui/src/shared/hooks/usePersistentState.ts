@@ -25,3 +25,4 @@ export function usePersistentState<T>(key: string, initial: T, isValid: (value: 
 
 export const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 export const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+export const isString = (value: unknown): value is string => typeof value === "string";
