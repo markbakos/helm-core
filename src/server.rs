@@ -56,7 +56,7 @@ async fn login(State(state): State<AppState>, Query(login): Query<Login>) -> Res
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let cookie = format!(
-        "{}={}; HttpOnly; SameSite=Strict; Path=/",
+        "{}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000",
         auth::COOKIE,
         login.token
     );
@@ -178,7 +178,11 @@ mod tests {
         let (status, headers, _) = send(get_local(&format!("/login?token={TOKEN}"))).await;
         assert_eq!(status, StatusCode::SEE_OTHER);
         let cookie = headers[header::SET_COOKIE].to_str().unwrap();
-        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        assert!(
+            cookie.contains("HttpOnly")
+                && cookie.contains("SameSite=Strict")
+                && cookie.contains("Max-Age=")
+        );
         assert_eq!(
             send(get_local("/login?token=wrong")).await.0,
             StatusCode::UNAUTHORIZED
