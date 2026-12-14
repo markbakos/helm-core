@@ -49,7 +49,7 @@ export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
           {error}
         </p>
       )}
-      {scripts.length === 0 && editing !== "new" && <p className="muted">Save what you type to run this project, for example <code>npm run start:dev</code>, and start it from here with one click.</p>}
+      {scripts.length === 0 && editing !== "new" && <p className="muted">Save any command for this project (<code>npm run start:dev</code>, an update script, a deploy) and run it from here with one click.</p>}
       <ul className="script-list">
         {scripts.map((script) => {
           if (editing === script.id) {

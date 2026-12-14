@@ -130,7 +130,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
         ) : view === "setup" ? (
           <>
             {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}
-            <SetupPanel overview={overview} onChange={onChange} />
+            <SetupPanel overview={overview} onChange={onChange} onShowSessions={showSessions} />
           </>
         ) : (
           <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onRename={(s, name) => void handleRename(s, name)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />

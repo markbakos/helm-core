@@ -479,7 +479,7 @@ button.primary {
   max-width: 900px;
 }
 
-.items li,
+.items > li,
 .found li {
   display: flex;
   align-items: center;
@@ -995,3 +995,11 @@ button.primary {
   flex: 1;
 }
 .danger { color: var(--danger); }
+
+.items > li:has(> .scripts) {
+  flex-wrap: wrap;
+}
+
+.items > li > .scripts {
+  flex-basis: 100%;
+}
