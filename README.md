@@ -10,6 +10,7 @@ A lightweight local hub for running and watching coding-agent sessions (Codex CL
 - Starts a session for a project and profile in one click: continue the last conversation, pick a previous one with the tool's own list, or start fresh. Terminals run inside the app, can sit side by side, and keep running when you hide them or close the tab.
 - Shows what every session is doing: **working**, **needs you**, **done**, **ready** or **stopped**, with the sessions that need you at the top, in the tab title and, if you want, as a desktop notification (mutable per project).
 - For Claude Code, shows how many sub-agents a session has running and what kind. Sessions you had open when the daemon restarted come back as stopped, with a Resume button.
+- Runs your **project commands**: save what you type (`npm run db`, `npm run start:dev`), start them in order with one click from the Projects tab, stop them with Ctrl+C or your own stop command. Each runs in its own terminal.
 
 How "needs you" is known: Claude Code reports it through hooks that are passed to each launch only. Codex does not report approvals, so for Codex it is a guess from the terminal going quiet after you send something. It can be wrong.
 

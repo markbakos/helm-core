@@ -55,6 +55,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/sessions/{id}/ws", get(terminal_socket))
         .route("/hook", post(hook))
         .merge(crate::git_api::routes())
+        .merge(crate::scripts::routes())
         .layer(from_fn_with_state(state.guard.clone(), auth::require_token))
 }
 
@@ -284,6 +285,7 @@ async fn start_session(
         started_ms: now_ms(),
         name: clean_name(body.name.as_deref())?,
         conversation,
+        script: None,
     };
     let session = state.sessions.start(meta, spec)?;
     Ok((StatusCode::CREATED, Json(session.view())))

@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { errorMessage } from "../../shared/api/client";
+import type { Project, Script, Session } from "../../shared/api/types";
+import { ScriptEditor } from "./ScriptEditor";
+import { saveScripts, startScript, stopScript } from "./scriptsApi";
+
+interface Props {
+  project: Project;
+  sessions: Session[];
+  onShow: (sessions: Session[]) => void;
+  /** Called after anything changed on the daemon, so the overview is fetched again. */
+  onChanged: () => void;
+}
+
+const NEW_SCRIPT: Script = { id: "", name: "", steps: [] };
+
+/** The project's commands: start them together, stop them, and edit what they run. */
+export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
+  const scripts = project.scripts ?? [];
+  const [editing, setEditing] = useState<string | null>(null); // a script id, or "new"
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
+
+  const persist = (next: Script[]) =>
+    run(async () => {
+      await saveScripts(project.id, next);
+      setEditing(null);
+    });
+
+  return (
+    <section className="scripts" aria-label="Commands">
+      <header className="scripts-head">
+        <h3>Commands</h3>
+        <button onClick={() => setEditing("new")} disabled={editing !== null}>
+          Add commands
+        </button>
+      </header>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {scripts.length === 0 && editing !== "new" && <p className="muted">Save what you type to run this project, for example <code>npm run start:dev</code>, and start it from here with one click.</p>}
+      <ul className="script-list">
+        {scripts.map((script) => {
+          if (editing === script.id) {
+            return (
+              <li key={script.id}>
+                <ScriptEditor
+                  initial={script}
+                  onCancel={() => setEditing(null)}
+                  onSave={(saved) => void persist(scripts.map((s) => (s.id === script.id ? saved : s)))}
+                  onDelete={() => {
+                    if (window.confirm(`Delete “${script.name}”?`)) void persist(scripts.filter((s) => s.id !== script.id));
+                  }}
+                />
+              </li>
+            );
+          }
+          const runs = sessions.filter((s) => s.project_id === project.id && s.script?.id === script.id).sort((a, b) => (a.script?.step ?? 0) - (b.script?.step ?? 0));
+          const live = runs.filter((s) => s.state !== "stopped");
+          const failed = live.length === 0 ? runs.find((s) => s.exit_code) : undefined;
+          return (
+            <li key={script.id} className="script">
+              <div className="script-main">
+                <strong>{script.name}</strong>
+                <span className={`script-state ${live.length > 0 ? "script-running" : ""}`}>
+                  {live.length > 0 ? `Running ${live.length}/${script.steps.length}` : failed ? `Exited (code ${failed.exit_code})` : runs.length > 0 ? "Stopped" : "Not running"}
+                </span>
+                <span className="script-actions">
+                  {live.length > 0 ? (
+                    <button onClick={() => void run(() => stopScript(project.id, script.id))}>Stop</button>
+                  ) : (
+                    <button className="primary" onClick={() => void run(() => startScript(project.id, script.id))}>
+                      Start
+                    </button>
+                  )}
+                  <button onClick={() => onShow(runs)} disabled={runs.length === 0}>
+                    Output
+                  </button>
+                  <button onClick={() => setEditing(script.id)} disabled={editing !== null || live.length > 0} title={live.length > 0 ? "Stop it before editing" : undefined}>
+                    Edit
+                  </button>
+                </span>
+              </div>
+              <ol className="script-commands muted">
+                {script.steps.map((step, index) => (
+                  <li key={index}>
+                    <code>{step.command}</code>
+                    {step.stop ? <> · stop: <code>{step.stop}</code></> : null}
+                  </li>
+                ))}
+              </ol>
+            </li>
+          );
+        })}
+        {editing === "new" && (
+          <li>
+            <ScriptEditor initial={NEW_SCRIPT} onCancel={() => setEditing(null)} onSave={(saved) => void persist([...scripts, saved])} />
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}

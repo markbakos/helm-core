@@ -1,4 +1,7 @@
-export type Harness = "claude" | "codex";
+/** The tools a profile can belong to. */
+export type AgentHarness = "claude" | "codex";
+/** What a session runs: an agent, or a project command. */
+export type Harness = AgentHarness | "task";
 export type Mode = "new" | "continue" | "pick" | "resume";
 export type SessionState = "idle" | "working" | "needs_you" | "done" | "stopped";
 
@@ -8,12 +11,26 @@ export interface Project {
   path: string;
   profile?: string;
   muted: boolean;
+  scripts?: Script[];
+}
+
+export interface ScriptStep {
+  command: string;
+  stop?: string;
+  delay_secs: number;
+}
+
+export interface Script {
+  /** Empty for one that has not been saved yet. */
+  id: string;
+  name: string;
+  steps: ScriptStep[];
 }
 
 export interface Profile {
   id: string;
   name: string;
-  harness: Harness;
+  harness: AgentHarness;
   dir: string;
 }
 
@@ -34,6 +51,8 @@ export interface Session {
   started_ms: number;
   name: string | null;
   conversation: string | null;
+  /** Set for a project command: which script and which of its commands. */
+  script?: { id: string; step: number };
   state: SessionState;
   state_secs: number;
   subagents: SubAgent[];
@@ -50,7 +69,7 @@ export interface Overview {
 }
 
 export interface Candidate {
-  harness: Harness;
+  harness: AgentHarness;
   dir: string;
   name: string;
 }
@@ -59,7 +78,7 @@ export interface FolderEntry {
   name: string;
   path: string;
   git: boolean;
-  harness: Harness | null;
+  harness: AgentHarness | null;
 }
 
 export interface FolderListing {

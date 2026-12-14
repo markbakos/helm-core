@@ -27,7 +27,7 @@ export function SessionRail({ sessions, openIds, onOpen, onResume, onDismiss, on
               <li key={session.id}>
                 <button className="queue-item" onClick={() => onOpen(session)}>
                   <span className="dot dot-needs_you" aria-hidden="true" />
-                  {displayName(session)} <span className="muted">· {session.project_name} · {session.profile_name}</span>
+                  {displayName(session)} <span className="muted">· {[session.project_name, session.profile_name].filter(Boolean).join(" · ")}</span>
                 </button>
               </li>
             ))}

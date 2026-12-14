@@ -40,6 +40,84 @@ pub struct Project {
     /// No desktop notifications for this project.
     #[serde(default)]
     pub muted: bool,
+    /// Commands the owner runs for this project (dev server, database, ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<Script>,
+}
+
+/// A named list of commands that start together, in order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Script {
+    /// Empty when the owner adds a new one; the daemon assigns it.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Step {
+    /// Run through the owner's shell, in the project folder.
+    pub command: String,
+    /// How to stop it. Without one, Ctrl+C is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<String>,
+    /// Seconds to wait after starting this one before the next starts.
+    #[serde(default)]
+    pub delay_secs: u32,
+}
+
+const MAX_SCRIPTS: usize = 20;
+const MAX_STEPS: usize = 10;
+const MAX_COMMAND_CHARS: usize = 2000;
+const MAX_DELAY_SECS: u32 = 300;
+
+fn clean_command(raw: &str, what: &str) -> Result<String, ApiError> {
+    let text = raw.trim();
+    if text.is_empty() || text.chars().count() > MAX_COMMAND_CHARS || text.contains('\0') {
+        return Err(ApiError::invalid(format!(
+            "{what} must be 1 to {MAX_COMMAND_CHARS} characters"
+        )));
+    }
+    Ok(text.to_string())
+}
+
+/// Checks what the browser sent and gives new scripts their ids; known ids are kept.
+fn clean_scripts(scripts: Vec<Script>, existing: &[Script]) -> Result<Vec<Script>, ApiError> {
+    if scripts.len() > MAX_SCRIPTS {
+        return Err(ApiError::invalid(format!(
+            "at most {MAX_SCRIPTS} scripts per project"
+        )));
+    }
+    let mut out: Vec<Script> = Vec::new();
+    for mut script in scripts {
+        script.name = script.name.trim().to_string();
+        if script.name.is_empty() || script.name.chars().count() > 80 {
+            return Err(ApiError::invalid(
+                "a script needs a name of up to 80 characters",
+            ));
+        }
+        if script.steps.is_empty() || script.steps.len() > MAX_STEPS {
+            return Err(ApiError::invalid(format!(
+                "“{}” needs 1 to {MAX_STEPS} commands",
+                script.name
+            )));
+        }
+        for step in &mut script.steps {
+            step.command = clean_command(&step.command, "a command")?;
+            step.stop = match step.stop.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(stop) => Some(clean_command(stop, "a stop command")?),
+            };
+            step.delay_secs = step.delay_secs.min(MAX_DELAY_SECS);
+        }
+        let known = existing.iter().any(|e| e.id == script.id);
+        if !known || out.iter().any(|o| o.id == script.id) {
+            script.id = unique_id(existing.iter().chain(out.iter()).map(|s| &s.id));
+        }
+        out.push(script);
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -152,6 +230,7 @@ impl Store {
                 path,
                 profile,
                 muted: false,
+                scripts: Vec::new(),
             };
             data.projects.push(project.clone());
             Ok(project)
@@ -181,6 +260,18 @@ impl Store {
         })
     }
 
+    pub fn set_scripts(&self, id: &str, scripts: Vec<Script>) -> Result<Vec<Script>, ApiError> {
+        self.change(|data| {
+            let project = data
+                .projects
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or_else(|| ApiError::not_found("project"))?;
+            project.scripts = clean_scripts(scripts, &project.scripts)?;
+            Ok(project.scripts.clone())
+        })
+    }
+
     pub fn remove_project(&self, id: &str) -> Result<(), ApiError> {
         self.change(|data| {
             let before = data.projects.len();
@@ -203,6 +294,11 @@ impl Store {
                 "cannot tell which tool this folder belongs to; choose Claude Code or Codex",
             )
         })?;
+        if harness == Harness::Task {
+            return Err(ApiError::invalid(
+                "a profile belongs to Claude Code or Codex",
+            ));
+        }
         self.change(|data| {
             if data
                 .profiles
@@ -399,5 +495,53 @@ mod tests {
                 .is_none()
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn scripts_are_checked_given_ids_and_survive_a_restart() {
+        let (dir, store) = setup("scripts");
+        let project = store.add_project("~/proj", None, None).unwrap();
+        let step = |command: &str| Step {
+            command: command.into(),
+            stop: Some("  ".into()),
+            delay_secs: 9999,
+        };
+        let script = |name: &str, steps| Script {
+            id: String::new(),
+            name: name.into(),
+            steps,
+        };
+        assert!(
+            store
+                .set_scripts(&project.id, vec![script("x", vec![])])
+                .is_err()
+        );
+        assert!(
+            store
+                .set_scripts(&project.id, vec![script(" ", vec![step("a")])])
+                .is_err()
+        );
+        assert!(
+            store
+                .set_scripts(&project.id, vec![script("x", vec![step("  ")])])
+                .is_err()
+        );
+        let saved = store
+            .set_scripts(
+                &project.id,
+                vec![script(
+                    "dev",
+                    vec![step(" npm run db "), step("npm run start:dev")],
+                )],
+            )
+            .unwrap();
+        assert_eq!(saved[0].steps[0].command, "npm run db");
+        assert_eq!(saved[0].steps[0].stop, None);
+        assert_eq!(saved[0].steps[0].delay_secs, 300);
+        assert!(!saved[0].id.is_empty());
+        let again = Store::load(&dir, dir.clone()).unwrap().snapshot().projects[0]
+            .scripts
+            .clone();
+        assert_eq!(again[0].id, saved[0].id);
     }
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../../shared/api/client";
-import type { Project } from "../../shared/api/types";
+import type { Project, Session } from "../../shared/api/types";
+import { ScriptsPanel } from "../scripts/ScriptsPanel";
 import { BranchesPanel } from "./BranchesPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitsPanel } from "./CommitsPanel";
@@ -11,10 +12,13 @@ import { useGitStatus } from "./useGitStatus";
 
 interface Props {
   projects: Project[];
+  sessions: Session[];
+  onShowSessions: (sessions: Session[]) => void;
+  onChanged: () => void;
 }
 
 /** The Projects tab: every registered project's git state, and a commit window for the chosen one. */
-export function GitView({ projects }: Props) {
+export function GitView({ projects, sessions, onShowSessions, onChanged }: Props) {
   const [projectId, setProjectId] = useState<string | null>(projects[0]?.id ?? null);
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
 
@@ -32,7 +36,10 @@ export function GitView({ projects }: Props) {
           ))}
         </ul>
       </nav>
-      <ProjectGit key={project.id} project={project} />
+      <div className="project-detail">
+        <ScriptsPanel key={`scripts-${project.id}`} project={project} sessions={sessions} onShow={onShowSessions} onChanged={onChanged} />
+        <ProjectGit key={project.id} project={project} />
+      </div>
     </div>
   );
 }

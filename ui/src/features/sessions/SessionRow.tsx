@@ -19,7 +19,9 @@ export function SessionRow({ session, isOpen, onOpen, onResume, onDismiss, onRen
   const [isRenaming, setIsRenaming] = useState(false);
   const isStopped = session.state === "stopped";
   const agentCount = session.subagents.length;
-  const details = `${session.profile_name} · ${session.harness === "claude" ? "Claude Code" : "Codex"} · ${STATE_LABEL[session.state]} ${formatDuration(session.state_secs)}${isStopped && session.exit_code ? ` (exit ${session.exit_code})` : ""}`;
+  const isCommand = session.harness === "task";
+  const tool = session.harness === "claude" ? "Claude Code" : session.harness === "codex" ? "Codex" : "Command";
+  const details = `${isCommand ? session.project_name : session.profile_name} · ${tool} · ${isCommand && !isStopped ? "Running" : STATE_LABEL[session.state]} ${formatDuration(session.state_secs)}${isStopped && session.exit_code ? ` (exit ${session.exit_code})` : ""}`;
 
   return (
     <li className={`session ${isOpen ? "session-open" : ""}`}>
@@ -49,7 +51,7 @@ export function SessionRow({ session, isOpen, onOpen, onResume, onDismiss, onRen
             </span>
           </button>
         )}
-        {isStopped && (
+        {isStopped && !isCommand && (
           <button className="link-button" onClick={() => onResume(session)}>
             Resume
           </button>

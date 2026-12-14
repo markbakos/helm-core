@@ -46,6 +46,13 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
     setView("terminals");
   };
 
+  const showSessions = (shown: Session[]) => {
+    if (shown.length === 0) return;
+    setOpenIds((ids) => [...ids, ...shown.map((s) => s.id).filter((id) => !ids.includes(id))]);
+    setFocusedId(shown[0]?.id ?? null);
+    setView("terminals");
+  };
+
   const handleDismiss = async (session: Session) => {
     if (session.state !== "stopped" && !window.confirm(`Stop “${displayName(session)}” in ${session.project_name}?`)) return;
     setError(null);
@@ -119,7 +126,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           </p>
         )}
         {view === "projects" ? (
-          <GitView projects={overview.projects} />
+          <GitView projects={overview.projects} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
         ) : view === "setup" ? (
           <>
             {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}

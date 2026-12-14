@@ -12,6 +12,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    adapters::Harness,
     api::AppState,
     error::ApiError,
     git::{self, Branch, CommitFile, Diff, Status},
@@ -64,11 +65,11 @@ async fn status(
     Path(id): Path<String>,
 ) -> Result<Json<StatusView>, ApiError> {
     let status = git::status(&project_path(&state, &id)?).await?;
-    let agent_working = state
-        .sessions
-        .list()
-        .iter()
-        .any(|s| s.meta.project_id == id && s.state == SessionState::Working);
+    let agent_working = state.sessions.list().iter().any(|s| {
+        s.meta.project_id == id
+            && s.meta.harness != Harness::Task
+            && s.state == SessionState::Working
+    });
     Ok(Json(StatusView {
         status,
         agent_working,

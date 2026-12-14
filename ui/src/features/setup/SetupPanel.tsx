@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../shared/api/client";
-import type { Candidate, Harness, Overview } from "../../shared/api/types";
+import type { AgentHarness, Candidate, Overview } from "../../shared/api/types";
 import { FolderPicker } from "../../shared/ui/FolderPicker";
 
-const HARNESS_LABEL: Record<Harness, string> = { claude: "Claude Code", codex: "Codex" };
+const HARNESS_LABEL: Record<AgentHarness, string> = { claude: "Claude Code", codex: "Codex" };
 
 interface Props {
   overview: Overview;
@@ -60,7 +60,7 @@ function NotificationsSection({ overview, run }: SectionProps) {
 
 function ProfilesSection({ overview, run }: SectionProps) {
   const [dir, setDir] = useState("");
-  const [harness, setHarness] = useState<Harness | "">("");
+  const [harness, setHarness] = useState<AgentHarness | "">("");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [isBrowsing, setIsBrowsing] = useState(false);
 
@@ -124,7 +124,7 @@ function ProfilesSection({ overview, run }: SectionProps) {
         </label>
         <label>
           Tool
-          <select value={harness} onChange={(event) => setHarness(event.target.value as Harness | "")}>
+          <select value={harness} onChange={(event) => setHarness(event.target.value as AgentHarness | "")}>
             <option value="">Detect</option>
             <option value="claude">Claude Code</option>
             <option value="codex">Codex</option>

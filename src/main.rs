@@ -8,6 +8,7 @@ mod error;
 mod git;
 mod git_api;
 mod notify;
+mod scripts;
 mod server;
 mod sessions;
 mod status;

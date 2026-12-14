@@ -43,6 +43,15 @@ pub struct SessionMeta {
     /// The tool's own id of this session's conversation, so Resume reopens exactly this one.
     #[serde(default)]
     pub conversation: Option<String>,
+    /// Set when this is a project command rather than an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScriptRun {
+    pub id: String,
+    pub step: usize,
 }
 
 const MAX_NAME_CHARS: usize = 80;
@@ -250,13 +259,18 @@ impl Session {
         }
     }
 
-    fn kill(&self) {
+    /// A command has no prompt to wait at: it is simply working until it exits.
+    pub fn mark_running(&self) {
+        self.apply_hook(HookKind::PromptSubmitted, None);
+    }
+
+    pub fn kill(&self) {
         if let Some(term) = self.term.lock().unwrap().as_mut() {
             let _ = term.killer.kill();
         }
     }
 
-    fn is_running(&self) -> bool {
+    pub fn is_running(&self) -> bool {
         self.status.lock().unwrap().state != State::Stopped
     }
 }
@@ -311,6 +325,23 @@ impl Manager {
             .cloned()
     }
 
+    /// The sessions started from one script, in step order.
+    pub fn script_sessions(&self, project_id: &str, script_id: &str) -> Vec<Arc<Session>> {
+        let mut found: Vec<_> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| {
+                s.meta.project_id == project_id
+                    && s.meta.script.as_ref().is_some_and(|r| r.id == script_id)
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|s| s.meta.script.as_ref().map(|r| r.step));
+        found
+    }
+
     pub fn new_id(&self) -> String {
         loop {
             let id = random_hex(6);
@@ -326,6 +357,7 @@ impl Manager {
             .lock()
             .unwrap()
             .iter()
+            .filter(|s| s.meta.harness != Harness::Task)
             .map(|s| s.current_meta())
             .collect();
         if let Err(error) = serde_json::to_string_pretty(&metas)
@@ -500,6 +532,7 @@ mod tests {
             started_ms: 0,
             name: None,
             conversation: None,
+            script: None,
         }
     }
 

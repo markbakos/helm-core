@@ -89,7 +89,7 @@ export function TerminalArea({ sessions, focusedId, onShowSessions, onMove, onNu
                 </span>
               )}{" "}
               <span className="muted">
-                · {session.project_name} · {session.profile_name} · {STATE_LABEL[session.state]}
+                · {[session.project_name, session.profile_name, STATE_LABEL[session.state]].filter(Boolean).join(" · ")}
               </span>
             </span>
             <button className="icon-button" onClick={() => onNudge(session.id, -1)} disabled={index === 0} aria-label={`Move ${displayName(session)} terminal earlier`} title="Move earlier">

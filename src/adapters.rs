@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 pub enum Harness {
     Claude,
     Codex,
+    /// Not an agent: a project command started from the Projects tab.
+    Task,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +40,7 @@ impl Harness {
         match self {
             Harness::Claude => "Claude Code",
             Harness::Codex => "Codex",
+            Harness::Task => "Command",
         }
     }
 
@@ -46,6 +49,7 @@ impl Harness {
         let (var, default) = match self {
             Harness::Claude => ("HELM_CORE_CLAUDE_BIN", "claude"),
             Harness::Codex => ("HELM_CORE_CODEX_BIN", "codex"),
+            Harness::Task => return String::new(),
         };
         std::env::var(var).unwrap_or_else(|_| default.to_string())
     }
@@ -53,7 +57,7 @@ impl Harness {
     pub fn default_dir(self, home: &Path) -> PathBuf {
         home.join(match self {
             Harness::Claude => ".claude",
-            Harness::Codex => ".codex",
+            Harness::Codex | Harness::Task => ".codex",
         })
     }
 
@@ -65,11 +69,14 @@ impl Harness {
     /// Environment that selects the profile. The harness's default directory needs none, and setting
     /// it would change where Claude keeps its global state.
     pub fn profile_env(self, dir: &Path, home: &Path) -> Option<(&'static str, String)> {
+        if self == Harness::Task {
+            return None;
+        }
         let default = self.default_dir(home);
         let same = fs::canonicalize(&default).ok() == fs::canonicalize(dir).ok() || default == dir;
         let var = match self {
             Harness::Claude => "CLAUDE_CONFIG_DIR",
-            Harness::Codex => "CODEX_HOME",
+            Harness::Codex | Harness::Task => "CODEX_HOME",
         };
         (!same).then(|| (var, dir.to_string_lossy().into_owned()))
     }
@@ -98,6 +105,7 @@ impl Harness {
                 args.extend(["--settings".into(), claude_hook_settings(&exe)]);
                 args
             }
+            Harness::Task => vec![],
             Harness::Codex => {
                 let mut args = match mode {
                     Mode::New => vec![],
