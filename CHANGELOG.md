@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Projects tab: a project now has **Git** and **Commands** tabs. Commands moved here from Setup.
+- Sections for the project list: create your own (for example "Work"), drag a project onto one, collapse them, or choose the section from the project's header.
+- Branches are grouped by the text before each slash, like WebStorm (`feature/…`, `fix/…`), with a search box and a **Back to main** button.
+- Unpushed commits: **Copy ID**, and **Undo** back before a commit while keeping its work, either staged or as plain changes. Only commits that are not pushed can be undone this way.
+- Untracked files can be added to `.gitignore` (the file, or its folder) from the changes list.
+- `helm-core script add NAME -c COMMAND [-s STOP] [-w SECONDS] ...` saves commands for the project you are in, so an agent can add them for you; `helm-core script list` shows them.
+
+### Changed
+
+- Setup no longer lists commands.
+
 ## [0.4.1] - 2026-12-14
 
 ### Added

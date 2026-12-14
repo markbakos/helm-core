@@ -244,6 +244,7 @@ mod tests {
             profile: None,
             muted: false,
             scripts: Vec::new(),
+            group: None,
         }
     }
 

@@ -11,6 +11,8 @@ export interface Project {
   path: string;
   profile?: string;
   muted: boolean;
+  /** The section of the project list it is filed under. */
+  group?: string;
   scripts?: Script[];
 }
 
@@ -63,6 +65,7 @@ export interface Session {
 export interface Overview {
   version: string;
   settings: { notifications: boolean };
+  groups: string[];
   projects: Project[];
   profiles: Profile[];
   sessions: Session[];

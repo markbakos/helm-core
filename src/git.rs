@@ -708,6 +708,110 @@ pub async fn discard(
     Ok(backup)
 }
 
+/// Takes the branch back to just before `commit`, keeping the work of that commit and the ones
+/// after it: staged (`soft`) or as plain changes (`mixed`). Only commits not pushed yet qualify,
+/// plus the latest one when there is no remote to compare with, so published history is not
+/// rewritten here.
+pub async fn undo_commits(repo: &Path, commit: &str, soft: bool) -> Result<(), ApiError> {
+    if !is_commit_id(commit) {
+        return Err(ApiError::invalid("not a commit id"));
+    }
+    let full = |rev: String| async move {
+        must(repo, &["rev-parse", "--verify", "-q", &rev], READ_TIMEOUT)
+            .await
+            .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+    };
+    let target = full(format!("{commit}^{{commit}}")).await?;
+    let head = full("HEAD".into()).await?;
+    let unpushed = status(repo).await?.unpushed;
+    if target != head && !unpushed.iter().any(|c| c.id == target) {
+        return Err(ApiError::invalid(
+            "only commits that are not pushed yet can be undone here",
+        ));
+    }
+    let parent = full(format!("{target}^")).await.map_err(|_| {
+        ApiError::invalid("this is the first commit of the repository; there is nothing before it")
+    })?;
+    must(
+        repo,
+        &["reset", if soft { "--soft" } else { "--mixed" }, &parent],
+        READ_TIMEOUT,
+    )
+    .await?;
+    Ok(())
+}
+
+/// What to put in `.gitignore`: this file, or the folder it is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IgnoreScope {
+    File,
+    Folder,
+}
+
+fn ignore_pattern(path: &str, scope: IgnoreScope) -> Result<String, ApiError> {
+    let target = match scope {
+        IgnoreScope::File => path,
+        IgnoreScope::Folder => path
+            .rsplit_once('/')
+            .map(|(dir, _)| dir)
+            .ok_or_else(|| ApiError::invalid("this file is not in a folder"))?,
+    };
+    if target.contains('\n') {
+        return Err(ApiError::invalid(
+            "a name with a line break cannot be ignored here",
+        ));
+    }
+    let mut pattern = String::from("/");
+    for c in target.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    if pattern.ends_with(' ') {
+        pattern.truncate(pattern.len() - 1);
+        pattern.push_str("\\ ");
+    }
+    if scope == IgnoreScope::Folder {
+        pattern.push('/');
+    }
+    Ok(pattern)
+}
+
+/// Adds an untracked file (or its folder) to the project's `.gitignore`.
+pub async fn ignore(repo: &Path, path: &str, scope: IgnoreScope) -> Result<String, ApiError> {
+    let current = status(repo).await?;
+    let change = current
+        .changes
+        .iter()
+        .find(|c| c.path == path)
+        .ok_or_else(|| ApiError::conflict(format!("{path} has changed on disk; refresh first")))?;
+    if change.kind != Kind::Untracked {
+        return Err(ApiError::invalid(
+            "only files git does not track yet can be ignored; this one is already tracked",
+        ));
+    }
+    let pattern = ignore_pattern(path, scope)?;
+    let file = repo.join(".gitignore");
+    let existing = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(anyhow::Error::from(error).into()),
+    };
+    if existing.lines().any(|line| line == pattern) {
+        return Ok(pattern);
+    }
+    let mut next = existing;
+    if !next.is_empty() && !next.ends_with('\n') {
+        next.push('\n');
+    }
+    next.push_str(&pattern);
+    next.push('\n');
+    std::fs::write(&file, next).map_err(anyhow::Error::from)?;
+    Ok(pattern)
+}
+
 pub async fn push(repo: &Path) -> Result<String, ApiError> {
     let current = status(repo).await?;
     let Some(branch) = current.branch else {
@@ -1200,5 +1304,97 @@ u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs\0\
             "local edit\n"
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn undo_keeps_the_work_staged_or_unstaged_and_refuses_pushed_history() {
+        let remote = repo("undo-remote");
+        git(&remote, &["config", "receive.denyCurrentBranch", "ignore"]);
+        let dir = repo("undo");
+        git(
+            &dir,
+            &["remote", "add", "origin", &remote.to_string_lossy()],
+        );
+        write(&dir, "a.txt", "1\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "one"]);
+        git(&dir, &["push", "-qu", "origin", "main"]);
+        write(&dir, "b.txt", "2\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "two"]);
+        write(&dir, "c.txt", "3\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "three"]);
+        let st = status(&dir).await.unwrap();
+        assert_eq!(st.unpushed.len(), 2);
+        let pushed = String::from_utf8(
+            must(&dir, &["rev-parse", "origin/main"], READ_TIMEOUT)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(undo_commits(&dir, pushed.trim(), true).await.is_err());
+        // Undo "two" and "three" but keep their files staged.
+        let two = st.unpushed[1].id.clone();
+        undo_commits(&dir, &two, true).await.unwrap();
+        let st = status(&dir).await.unwrap();
+        assert!(st.unpushed.is_empty());
+        assert!(st.changes.iter().all(|c| c.staged) && st.changes.len() == 2);
+        assert!(dir.join("b.txt").exists() && dir.join("c.txt").exists());
+        // Mixed leaves them as plain new files.
+        git(&dir, &["commit", "-qm", "again"]);
+        let head = String::from_utf8(
+            must(&dir, &["rev-parse", "HEAD"], READ_TIMEOUT)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        undo_commits(&dir, head.trim(), false).await.unwrap();
+        let st = status(&dir).await.unwrap();
+        assert!(
+            st.changes
+                .iter()
+                .all(|c| !c.staged && c.kind == Kind::Untracked)
+        );
+    }
+
+    #[tokio::test]
+    async fn ignoring_adds_one_escaped_line_for_untracked_files_only() {
+        let dir = repo("ignore");
+        write(&dir, "kept.txt", "x\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "init"]);
+        write(&dir, "build/out [1].js", "y\n");
+        write(&dir, "notes.txt", "z\n");
+        assert_eq!(
+            ignore(&dir, "build/out [1].js", IgnoreScope::File)
+                .await
+                .unwrap(),
+            "/build/out \\[1].js"
+        );
+        assert_eq!(
+            ignore(&dir, "notes.txt", IgnoreScope::File).await.unwrap(),
+            "/notes.txt"
+        );
+        let st = status(&dir).await.unwrap();
+        // Only the new .gitignore remains; both files are hidden now.
+        assert_eq!(
+            st.changes
+                .iter()
+                .map(|c| c.path.as_str())
+                .collect::<Vec<_>>(),
+            [".gitignore"]
+        );
+        assert!(ignore(&dir, "kept.txt", IgnoreScope::File).await.is_err());
+        write(&dir, "tmp/a.log", "1\n");
+        assert_eq!(
+            ignore(&dir, "tmp/a.log", IgnoreScope::Folder)
+                .await
+                .unwrap(),
+            "/tmp/"
+        );
+        ignore(&dir, "tmp/a.log", IgnoreScope::Folder).await.ok();
+        let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
+        assert_eq!(text.lines().filter(|l| *l == "/tmp/").count(), 1);
     }
 }

@@ -73,6 +73,7 @@ button,
 select,
 input[type="text"],
 input[type="number"],
+input[type="search"],
 input:not([type]) {
   font: inherit;
   color: var(--text);
@@ -768,6 +769,11 @@ button.primary {
   margin-top: var(--space-3);
   resize: vertical;
   font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
 }
 
 .commit-actions {
@@ -799,6 +805,14 @@ button.primary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.branch-list li.branch-folder {
+  display: block;
+}
+
+.branch-switch .muted {
+  white-space: nowrap;
 }
 
 .branch-list li:hover {
@@ -1002,4 +1016,106 @@ button.primary {
 
 .items > li > .scripts {
   flex-basis: 100%;
+}
+
+.project-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.project-head h2 {
+  margin: 0;
+}
+
+.subtabs {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.subtabs button[aria-selected="true"] {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+
+.project-section-select {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+
+.project-section {
+  margin-bottom: var(--space-3);
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.project-section.drop-target {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.project-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.project-empty {
+  font-size: 12px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.git-projects li[draggable="true"] {
+  cursor: grab;
+}
+
+.branch-tools {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.branch-tools input {
+  flex: 1;
+  min-width: 0;
+}
+
+.branch-group-title {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.branch-folder-toggle {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 2px 0;
+}
+
+.commit-tools,
+.ignore-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: 12px;
+  padding: var(--space-1) 0 var(--space-2) var(--space-3);
+}
+
+.ignore-choice {
+  flex-basis: 100%;
+}
+
+.change-list li {
+  flex-wrap: wrap;
 }

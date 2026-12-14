@@ -2,7 +2,7 @@ import { useState } from "react";
 import { errorMessage } from "../../shared/api/client";
 import type { ChangeKind, GitChange, GitStatus } from "../../shared/api/types";
 import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
-import { commitFiles, discardChange } from "./gitApi";
+import { commitFiles, discardChange, ignorePath } from "./gitApi";
 
 const KIND_LABEL: Record<ChangeKind, string> = {
   added: "A",
@@ -29,6 +29,7 @@ export function ChangesPanel({ projectId, status, selectedPath, onSelect, onChan
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ignoring, setIgnoring] = useState<string | null>(null);
 
   // New files start unticked, like JetBrains' unversioned files; the rest start ticked. Derived, not stored.
   const isChecked = (change: GitChange) => toggled[change.path] ?? change.kind !== "untracked";
@@ -54,6 +55,18 @@ export function ChangesPanel({ projectId, status, selectedPath, onSelect, onChan
       setError(errorMessage(failure));
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const ignore = async (change: GitChange, scope: "file" | "folder") => {
+    setIgnoring(null);
+    setError(null);
+    try {
+      const { pattern } = await ignorePath(projectId, change.path, scope);
+      setNotice(`Added ${pattern} to .gitignore.`);
+      onChanged();
+    } catch (failure) {
+      setError(errorMessage(failure));
     }
   };
 
@@ -103,9 +116,27 @@ export function ChangesPanel({ projectId, status, selectedPath, onSelect, onChan
                 </span>
                 <span className="change-path">{change.path}</span>
               </button>
+              {change.kind === "untracked" && (
+                <button className="icon-button" onClick={() => setIgnoring((current) => (current === change.path ? null : change.path))} aria-expanded={ignoring === change.path} aria-label={`Add ${change.path} to .gitignore`} title="Add to .gitignore">
+                  ⊘
+                </button>
+              )}
               <button className="icon-button" onClick={() => void discard(change)} aria-label={`Discard changes to ${change.path}`} title="Discard changes">
                 ↺
               </button>
+              {ignoring === change.path && (
+                <span className="ignore-choice">
+                  Add to .gitignore:
+                  <button className="link-button" onClick={() => void ignore(change, "file")}>
+                    this file
+                  </button>
+                  {change.path.includes("/") && (
+                    <button className="link-button" onClick={() => void ignore(change, "folder")}>
+                      its folder ({change.path.slice(0, change.path.lastIndexOf("/"))}/)
+                    </button>
+                  )}
+                </span>
+              )}
             </li>
           ))}
         </ul>

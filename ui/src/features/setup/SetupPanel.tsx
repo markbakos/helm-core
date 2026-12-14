@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../shared/api/client";
-import type { AgentHarness, Candidate, Overview, Session } from "../../shared/api/types";
-import { ScriptsPanel } from "../scripts/ScriptsPanel";
+import type { AgentHarness, Candidate, Overview } from "../../shared/api/types";
 import { FolderPicker } from "../../shared/ui/FolderPicker";
 
 const HARNESS_LABEL: Record<AgentHarness, string> = { claude: "Claude Code", codex: "Codex" };
@@ -9,10 +8,9 @@ const HARNESS_LABEL: Record<AgentHarness, string> = { claude: "Claude Code", cod
 interface Props {
   overview: Overview;
   onChange: () => void;
-  onShowSessions: (sessions: Session[]) => void;
 }
 
-export function SetupPanel({ overview, onChange, onShowSessions }: Props) {
+export function SetupPanel({ overview, onChange }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   /** Runs a change, shows the daemon's reason if it refuses, and refreshes the overview. */
@@ -35,7 +33,7 @@ export function SetupPanel({ overview, onChange, onShowSessions }: Props) {
       )}
       <NotificationsSection overview={overview} run={run} />
       <ProfilesSection overview={overview} run={run} />
-      <ProjectsSection overview={overview} run={run} onChange={onChange} onShowSessions={onShowSessions} />
+      <ProjectsSection overview={overview} run={run} />
     </div>
   );
 }
@@ -148,7 +146,7 @@ function ProfilesSection({ overview, run }: SectionProps) {
   );
 }
 
-function ProjectsSection({ overview, run, onChange, onShowSessions }: SectionProps & Pick<Props, "onChange" | "onShowSessions">) {
+function ProjectsSection({ overview, run }: SectionProps) {
   const [path, setPath] = useState("");
   const [profile, setProfile] = useState("");
   const [isBrowsing, setIsBrowsing] = useState(false);
@@ -181,7 +179,6 @@ function ProjectsSection({ overview, run, onChange, onShowSessions }: SectionPro
               </label>
               <button onClick={() => void run(() => api(`/projects/${project.id}`, { method: "DELETE" }))}>Remove</button>
             </span>
-            <ScriptsPanel project={project} sessions={overview.sessions} onShow={onShowSessions} onChanged={onChange} />
           </li>
         ))}
       </ul>

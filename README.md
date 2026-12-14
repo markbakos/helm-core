@@ -11,6 +11,8 @@ A lightweight local hub for running and watching coding-agent sessions (Codex CL
 - Shows what every session is doing: **working**, **needs you**, **done**, **ready** or **stopped**, with the sessions that need you at the top, in the tab title and, if you want, as a desktop notification (mutable per project).
 - For Claude Code, shows how many sub-agents a session has running and what kind. Sessions you had open when the daemon restarted come back as stopped, with a Resume button.
 - Runs your **project commands**: save what you type (`npm run db`, `npm run start:dev`), start them in order with one click from the Projects tab, stop them with Ctrl+C or your own stop command. Each runs in its own terminal.
+- Sorts projects into **sections** you name (drag a project onto one) and gives each a **Git** and a **Commands** tab: branches grouped like WebStorm with search and "back to main", unpushed commits you can copy or undo (soft or mixed), and untracked files you can send to `.gitignore`.
+- Saves commands from the terminal too: `helm-core script add "Dev" -c "npm run db" -w 3 -c "npm run start:dev"` in a project folder (an agent can run it for you).
 
 How "needs you" is known: Claude Code reports it through hooks that are passed to each launch only. Codex does not report approvals, so for Codex it is a guess from the terminal going quiet after you send something. It can be wrong.
 

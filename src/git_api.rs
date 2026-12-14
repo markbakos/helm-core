@@ -39,6 +39,8 @@ pub fn routes() -> Router<AppState> {
         .route("/projects/{id}/git/fetch", post(fetch))
         .route("/projects/{id}/git/pull", post(pull))
         .route("/projects/{id}/git/discard", post(discard))
+        .route("/projects/{id}/git/undo", post(undo))
+        .route("/projects/{id}/git/ignore", post(ignore))
 }
 
 fn project_path(state: &AppState, id: &str) -> Result<PathBuf, ApiError> {
@@ -202,6 +204,41 @@ async fn discard(
     )
     .await?;
     Ok(Json(serde_json::json!({ "backup": backup })))
+}
+
+#[derive(Deserialize)]
+struct UndoBody {
+    commit: String,
+    /// Keep the undone work staged (soft) or as plain changes (mixed).
+    soft: bool,
+}
+
+async fn undo(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<UndoBody>,
+) -> Result<StatusCode, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    git::undo_commits(&repo, &body.commit, body.soft).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct IgnoreBody {
+    path: String,
+    scope: git::IgnoreScope,
+}
+
+async fn ignore(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<IgnoreBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let repo = project_path(&state, &id)?;
+    let _write = WRITE.lock().await;
+    let pattern = git::ignore(&repo, &body.path, body.scope).await?;
+    Ok(Json(serde_json::json!({ "pattern": pattern })))
 }
 
 #[derive(Deserialize)]

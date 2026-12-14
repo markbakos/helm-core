@@ -2,6 +2,7 @@ mod adapters;
 mod api;
 mod auth;
 mod browse;
+mod cli;
 mod client;
 mod config;
 mod error;
@@ -21,7 +22,7 @@ use std::{
 
 use anyhow::Context;
 
-const USAGE: &str = "usage: helm-core [url]\n  (no argument)  run the daemon\n  url            print the login link for this browser";
+const USAGE: &str = "usage: helm-core [url | script ...]\n  (no argument)  run the daemon\n  url            print the login link for this browser\n  script         save commands for a project (helm-core script for details)";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -36,6 +37,7 @@ async fn main() -> anyhow::Result<()> {
             client::run_notify(&args);
             return Ok(());
         }
+        Some("script") => return cli::run_script(&args[1..]),
         Some("url") | None => {}
         Some(_) => anyhow::bail!(USAGE),
     }

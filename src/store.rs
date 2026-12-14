@@ -40,6 +40,9 @@ pub struct Project {
     /// No desktop notifications for this project.
     #[serde(default)]
     pub muted: bool,
+    /// Section of the project list this project is filed under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// Commands the owner runs for this project (dev server, database, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<Script>,
@@ -130,6 +133,9 @@ pub struct Profile {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Data {
+    /// Sections of the project list (a plain list, so it comes before the tables).
+    #[serde(default)]
+    pub groups: Vec<String>,
     #[serde(default)]
     pub settings: Settings,
     #[serde(default)]
@@ -231,6 +237,7 @@ impl Store {
                 profile,
                 muted: false,
                 scripts: Vec::new(),
+                group: None,
             };
             data.projects.push(project.clone());
             Ok(project)
@@ -241,6 +248,11 @@ impl Store {
         self.change(|data| {
             if let Some(Some(profile)) = &patch.profile {
                 require_profile(data, profile)?;
+            }
+            if let Some(Some(group)) = &patch.group {
+                if !data.groups.contains(group) {
+                    return Err(ApiError::invalid("unknown section"));
+                }
             }
             let project = data
                 .projects
@@ -256,7 +268,43 @@ impl Store {
             if let Some(muted) = patch.muted {
                 project.muted = muted;
             }
+            if let Some(group) = patch.group {
+                project.group = group;
+            }
             Ok(project.clone())
+        })
+    }
+
+    pub fn add_group(&self, name: &str) -> Result<Vec<String>, ApiError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err(ApiError::invalid(
+                "a section needs a name of up to 40 characters",
+            ));
+        }
+        self.change(|data| {
+            if data.groups.iter().any(|g| g.eq_ignore_ascii_case(name)) {
+                return Err(ApiError::conflict(format!(
+                    "there is already a section “{name}”"
+                )));
+            }
+            data.groups.push(name.to_string());
+            Ok(data.groups.clone())
+        })
+    }
+
+    /// Projects in the section move back to the unsectioned list.
+    pub fn remove_group(&self, name: &str) -> Result<Vec<String>, ApiError> {
+        self.change(|data| {
+            data.groups.retain(|g| g != name);
+            for project in data
+                .projects
+                .iter_mut()
+                .filter(|p| p.group.as_deref() == Some(name))
+            {
+                project.group = None;
+            }
+            Ok(data.groups.clone())
         })
     }
 
@@ -351,6 +399,9 @@ pub struct ProjectPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub profile: Option<Option<String>>,
     pub muted: Option<bool>,
+    /// Same meaning as `profile`: absent = leave, empty = take out of its section.
+    #[serde(default, deserialize_with = "double_option")]
+    pub group: Option<Option<String>>,
 }
 
 fn double_option<'de, D: serde::Deserializer<'de>>(
@@ -543,5 +594,39 @@ mod tests {
             .scripts
             .clone();
         assert_eq!(again[0].id, saved[0].id);
+    }
+
+    #[test]
+    fn sections_can_be_made_filled_and_removed_and_survive_a_restart() {
+        let (dir, store) = setup("groups");
+        let project = store.add_project("~/proj", None, None).unwrap();
+        let patch = |group: Option<&str>| ProjectPatch {
+            group: Some(group.map(String::from)),
+            ..Default::default()
+        };
+        assert!(
+            store
+                .update_project(&project.id, patch(Some("Work")))
+                .is_err(),
+            "unknown section"
+        );
+        store.add_group(" Work ").unwrap();
+        assert!(store.add_group("work").is_err(), "names are unique");
+        assert!(store.add_group("  ").is_err());
+        store
+            .update_project(&project.id, patch(Some("Work")))
+            .unwrap();
+        let again = Store::load(&dir, dir.clone()).unwrap().snapshot();
+        assert_eq!(
+            (again.groups.clone(), again.projects[0].group.clone()),
+            (vec!["Work".to_string()], Some("Work".into()))
+        );
+        store.update_project(&project.id, patch(None)).unwrap();
+        store
+            .update_project(&project.id, patch(Some("Work")))
+            .unwrap();
+        store.remove_group("Work").unwrap();
+        let after = store.snapshot();
+        assert!(after.groups.is_empty() && after.projects[0].group.is_none());
     }
 }

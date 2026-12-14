@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorMessage } from "../../shared/api/client";
 import type { GitBranch, GitStatus } from "../../shared/api/types";
+import { buildBranchTree, countBranches, filterBranches, hasCurrent, mainBranch, type BranchNode } from "./branchTree";
 import { checkoutBranch, createBranch, deleteBranch, fetchBranches, renameBranch } from "./gitApi";
 
 interface Props {
@@ -20,6 +21,9 @@ export function BranchesPanel({ projectId, status, refreshKey, onChanged }: Prop
   const [version, setVersion] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  // Folders the owner toggled; the one holding the current branch starts open, the rest closed.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,6 +84,53 @@ export function BranchesPanel({ projectId, status, refreshKey, onChanged }: Prop
     });
   };
 
+  const main = mainBranch(branches);
+  const visible = filterBranches(branches, search);
+  const isSearching = search.trim() !== "";
+  const groups = [
+    { title: "Local", scope: "l:", tree: buildBranchTree(visible.filter((b) => !b.remote)) },
+    { title: "Remote", scope: "r:", tree: buildBranchTree(visible.filter((b) => b.remote)) },
+  ].filter((group) => group.tree.length > 0);
+
+  const isOpen = (node: BranchNode, scope: string) => isSearching || (toggled[`${scope}${node.path}`] ?? hasCurrent(node));
+
+  const renderNode = (node: BranchNode, depth: number, scope: string): ReactNode => {
+    const branch = node.branch;
+    const indent = { paddingLeft: `${depth * 14}px` };
+    if (branch && node.children.length === 0) {
+      return (
+        <li key={`${branch.remote}-${branch.name}`} aria-current={branch.current ? "true" : undefined} style={indent}>
+          <button className="branch-switch" disabled={isBusy || branch.current} onClick={() => switchTo(branch)} title={branch.current ? "Current branch" : `Switch to ${branch.name}`}>
+            <span className="branch-name">
+              {branch.current ? "● " : ""}
+              {node.name}
+            </span>
+            <span className="muted">{branch.remote ? "" : branch.upstream ? `${branch.ahead ? `↑${branch.ahead} ` : ""}${branch.behind ? `↓${branch.behind}` : ""}` : "not pushed"}</span>
+          </button>
+          {!branch.remote && (
+            <>
+              <button className="icon-button" disabled={isBusy} onClick={() => rename(branch)} aria-label={`Rename ${branch.name}`} title="Rename">
+                ✎
+              </button>
+              <button className="icon-button" disabled={isBusy || branch.current} onClick={() => remove(branch)} aria-label={`Delete ${branch.name}`} title={branch.current ? "Switch away first" : "Delete"}>
+                ×
+              </button>
+            </>
+          )}
+        </li>
+      );
+    }
+    const open = isOpen(node, scope);
+    return (
+      <li key={`${scope}${node.path}`} className="branch-folder" style={indent}>
+        <button className="branch-folder-toggle" aria-expanded={open} onClick={() => setToggled((current) => ({ ...current, [`${scope}${node.path}`]: !open }))}>
+          <span aria-hidden="true">{open ? "▾" : "▸"}</span> {node.name} <span className="muted">{countBranches(node)}</span>
+        </button>
+        {open && <ul className="branch-list">{node.children.map((child) => renderNode(child, depth + 1, scope))}</ul>}
+      </li>
+    );
+  };
+
   return (
     <section aria-labelledby="branches-heading" className="git-panel">
       <div className="git-panel-head">
@@ -121,31 +172,21 @@ export function BranchesPanel({ projectId, status, refreshKey, onChanged }: Prop
           {error}
         </p>
       )}
-      <ul className="branch-list">
-        {branches.map((branch) => (
-          <li key={`${branch.remote}-${branch.name}`} aria-current={branch.current ? "true" : undefined}>
-            <button className="branch-switch" disabled={isBusy || branch.current} onClick={() => switchTo(branch)} title={branch.current ? "Current branch" : `Switch to ${branch.name}`}>
-              <span className="branch-name">
-                {branch.current ? "● " : ""}
-                {branch.name}
-              </span>
-              <span className="muted">
-                {branch.remote ? "remote" : branch.upstream ? `${branch.upstream}${branch.ahead ? ` · ↑${branch.ahead}` : ""}${branch.behind ? ` · ↓${branch.behind}` : ""}` : "not pushed"}
-              </span>
-            </button>
-            {!branch.remote && (
-              <>
-                <button className="icon-button" disabled={isBusy} onClick={() => rename(branch)} aria-label={`Rename ${branch.name}`} title="Rename">
-                  ✎
-                </button>
-                <button className="icon-button" disabled={isBusy || branch.current} onClick={() => remove(branch)} aria-label={`Delete ${branch.name}`} title={branch.current ? "Switch away first" : "Delete"}>
-                  ×
-                </button>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className="branch-tools">
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search branches" aria-label="Search branches" />
+        {main && !main.current && (
+          <button disabled={isBusy} onClick={() => switchTo(main)} title={`Switch to ${main.name}`}>
+            Back to {main.name.replace(/^[^/]+\//, "")}
+          </button>
+        )}
+      </div>
+      {groups.map(({ title, scope, tree }) => (
+        <div key={title}>
+          <h4 className="branch-group-title">{title}</h4>
+          <ul className="branch-list">{tree.map((node) => renderNode(node, 0, scope))}</ul>
+        </div>
+      ))}
+      {visible.length === 0 && <p className="muted">{search ? "No branch matches." : "No branches."}</p>}
     </section>
   );
 }

@@ -32,3 +32,8 @@ export const createBranch = (projectId: string, name: string, start?: { name: st
 export const renameBranch = (projectId: string, from: string, to: string) => api(`${base(projectId)}/branches/rename`, { method: "POST", body: { from, to } });
 
 export const deleteBranch = (projectId: string, name: string, force: boolean) => api(`${base(projectId)}/branches/delete`, { method: "POST", body: { name, force } });
+
+/** Takes the branch back to just before `commit`, keeping the work: staged (soft) or as plain changes. */
+export const undoCommits = (projectId: string, commit: string, soft: boolean) => api(`${base(projectId)}/undo`, { method: "POST", body: { commit, soft } });
+
+export const ignorePath = (projectId: string, path: string, scope: "file" | "folder") => api<{ pattern: string }>(`${base(projectId)}/ignore`, { method: "POST", body: { path, scope } });

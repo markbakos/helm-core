@@ -7,7 +7,7 @@ import { SessionRail } from "../features/sessions/SessionRail";
 import { dismissSession, renameSession, resumeSession } from "../features/sessions/actions";
 import { displayName } from "../features/sessions/sessionName";
 import { needsYou } from "../features/sessions/status";
-import { GitView } from "../features/git/GitView";
+import { ProjectsView } from "../features/projects/ProjectsView";
 import { SetupPanel } from "../features/setup/SetupPanel";
 import { nudge, takePlace } from "../features/terminal/arrange";
 import { TerminalArea } from "../features/terminal/TerminalArea";
@@ -126,11 +126,11 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           </p>
         )}
         {view === "projects" ? (
-          <GitView projects={overview.projects} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
+          <ProjectsView projects={overview.projects} groups={overview.groups} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
         ) : view === "setup" ? (
           <>
             {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}
-            <SetupPanel overview={overview} onChange={onChange} onShowSessions={showSessions} />
+            <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
           <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onRename={(s, name) => void handleRename(s, name)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />

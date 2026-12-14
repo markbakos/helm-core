@@ -44,6 +44,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
             "/projects/{id}",
             patch(update_project).delete(remove_project),
         )
+        .route("/groups", post(add_group))
+        .route("/groups/{name}", delete(remove_group))
         .route("/profiles", post(add_profile))
         .route("/profiles/{id}", delete(remove_profile))
         .route("/settings", patch(update_settings))
@@ -134,6 +136,25 @@ async fn add_project(
                 .add_project(&body.path, body.name, body.profile)?,
         ),
     ))
+}
+
+#[derive(Deserialize)]
+struct NewGroup {
+    name: String,
+}
+
+async fn add_group(
+    State(state): State<AppState>,
+    Json(body): Json<NewGroup>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    Ok(Json(state.store.add_group(&body.name)?))
+}
+
+async fn remove_group(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    Ok(Json(state.store.remove_group(&name)?))
 }
 
 async fn update_project(

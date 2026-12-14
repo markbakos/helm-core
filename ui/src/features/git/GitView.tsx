@@ -1,50 +1,15 @@
 import { useState } from "react";
 import { errorMessage } from "../../shared/api/client";
-import type { Project, Session } from "../../shared/api/types";
-import { ScriptsPanel } from "../scripts/ScriptsPanel";
+import type { Project } from "../../shared/api/types";
 import { BranchesPanel } from "./BranchesPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitsPanel } from "./CommitsPanel";
 import { DiffView, type DiffTarget } from "./DiffView";
 import { fetchRemote, pullBranch, pushBranch } from "./gitApi";
-import { ProjectGitSummary } from "./ProjectGitSummary";
 import { useGitStatus } from "./useGitStatus";
 
-interface Props {
-  projects: Project[];
-  sessions: Session[];
-  onShowSessions: (sessions: Session[]) => void;
-  onChanged: () => void;
-}
-
-/** The Projects tab: every registered project's git state, and a commit window for the chosen one. */
-export function GitView({ projects, sessions, onShowSessions, onChanged }: Props) {
-  const [projectId, setProjectId] = useState<string | null>(projects[0]?.id ?? null);
-  const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
-
-  if (!project) return <p className="muted">Add a project in Setup to see its git state here.</p>;
-  return (
-    <div className="git-view">
-      <nav className="git-projects" aria-label="Projects">
-        <ul>
-          {projects.map((p) => (
-            <li key={p.id}>
-              <button className="git-project" aria-current={p.id === project.id ? "true" : undefined} onClick={() => setProjectId(p.id)}>
-                <ProjectGitSummary project={p} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="project-detail">
-        <ScriptsPanel key={`scripts-${project.id}`} project={project} sessions={sessions} onShow={onShowSessions} onChanged={onChanged} />
-        <ProjectGit key={project.id} project={project} />
-      </div>
-    </div>
-  );
-}
-
-function ProjectGit({ project }: { project: Project }) {
+/** One project's git workbench: commit window, diffs, unpushed commits and branches. */
+export function ProjectGit({ project }: { project: Project }) {
   const { status, error, reload } = useGitStatus(project.id, 3000);
   const [chosen, setChosen] = useState<DiffTarget | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -83,7 +48,6 @@ function ProjectGit({ project }: { project: Project }) {
   return (
     <div className="git-detail">
       <header className="git-head">
-        <h2>{project.name}</h2>
         <span className="git-branch">{status.branch ?? "detached HEAD"}</span>
         <span className="muted">{status.upstream ? `${status.upstream}${sync ? ` · ${sync}` : " · up to date"}` : status.no_remote ? "no remote" : "no upstream yet"}</span>
         <span className="git-head-actions">
@@ -113,7 +77,7 @@ function ProjectGit({ project }: { project: Project }) {
             onSelect={(path) => setChosen({ path })}
             onChanged={reload}
           />
-          <CommitsPanel projectId={project.id} commits={status.unpushed} selected={target?.commit ? { commit: target.commit, path: target.path } : null} onSelect={(commit, path) => setChosen({ path, commit })} />
+          <CommitsPanel projectId={project.id} commits={status.unpushed} selected={target?.commit ? { commit: target.commit, path: target.path } : null} onSelect={(commit, path) => setChosen({ path, commit })} onChanged={reload} />
           <BranchesPanel projectId={project.id} status={status} refreshKey={refreshKey} onChanged={reload} />
         </div>
         <div className="git-right">
