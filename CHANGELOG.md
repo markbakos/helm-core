@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Commands in the Projects tab: save what you type to run a project (for example `npm run start:dev`), then start it with one click and stop it with another. A set of commands can hold several, started in order with an optional wait between them (for example the database, then the backend); each runs in its own terminal. Stop sends Ctrl+C, or runs a stop command you choose per command, and ends whatever is still running afterwards. Commands run in your own login shell, so `npm`, `nvm` and similar resolve as in your terminal. They work for any project, with or without git.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
