@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorMessage } from "../../shared/api/client";
-import type { AgentHarness, Candidate, Overview } from "../../shared/api/types";
+import type { Overview } from "../../shared/api/types";
 import { FolderPicker } from "../../shared/ui/FolderPicker";
-
-const HARNESS_LABEL: Record<AgentHarness, string> = { claude: "Claude Code", codex: "Codex" };
 
 interface Props {
   overview: Overview;
@@ -32,7 +30,6 @@ export function SetupPanel({ overview, onChange }: Props) {
         </p>
       )}
       <NotificationsSection overview={overview} run={run} />
-      <ProfilesSection overview={overview} run={run} />
       <ProjectsSection overview={overview} run={run} />
     </div>
   );
@@ -54,94 +51,6 @@ function NotificationsSection({ overview, run }: SectionProps) {
           <span className="muted"> — mute single projects below</span>
         </span>
       </label>
-    </section>
-  );
-}
-
-function ProfilesSection({ overview, run }: SectionProps) {
-  const [dir, setDir] = useState("");
-  const [harness, setHarness] = useState<AgentHarness | "">("");
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [isBrowsing, setIsBrowsing] = useState(false);
-
-  useEffect(() => {
-    let isCurrent = true;
-    api<Candidate[]>("/discover")
-      .then((found) => isCurrent && setCandidates(found))
-      .catch(() => isCurrent && setCandidates([]));
-    return () => {
-      isCurrent = false;
-    };
-  }, [overview.profiles.length]);
-
-  return (
-    <section aria-labelledby="profiles-heading">
-      <h2 id="profiles-heading">Profiles</h2>
-      <p className="muted">A profile is a tool’s settings folder, for example a separate Codex or Claude Code account.</p>
-      {candidates.length > 0 && (
-        <div className="found">
-          <h3>Found on this computer</h3>
-          <ul>
-            {candidates.map((candidate) => (
-              <li key={`${candidate.harness}:${candidate.dir}`}>
-                <span>
-                  {candidate.name} <span className="muted">· {HARNESS_LABEL[candidate.harness]} · {candidate.dir}</span>
-                </span>
-                <button onClick={() => void run(() => api("/profiles", { method: "POST", body: { dir: candidate.dir, harness: candidate.harness } }))}>Add</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <ul className="items">
-        {overview.profiles.map((profile) => (
-          <li key={profile.id}>
-            <span>
-              {profile.name} <span className="muted">· {HARNESS_LABEL[profile.harness]} · {profile.dir}</span>
-            </span>
-            <button onClick={() => void run(() => api(`/profiles/${profile.id}`, { method: "DELETE" }))}>Remove</button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="inline-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(async () => {
-            await api("/profiles", { method: "POST", body: { dir, harness: harness || undefined } });
-            setDir("");
-          });
-        }}
-      >
-        <label>
-          Folder
-          <span className="field-row">
-            <input value={dir} onChange={(event) => setDir(event.target.value)} placeholder="~/.codex-work" required />
-            <button type="button" onClick={() => setIsBrowsing(true)}>
-              Browse…
-            </button>
-          </span>
-        </label>
-        <label>
-          Tool
-          <select value={harness} onChange={(event) => setHarness(event.target.value as AgentHarness | "")}>
-            <option value="">Detect</option>
-            <option value="claude">Claude Code</option>
-            <option value="codex">Codex</option>
-          </select>
-        </label>
-        <button type="submit">Add profile</button>
-      </form>
-      <FolderPicker
-        isOpen={isBrowsing}
-        title="Choose a profile folder"
-        startPath={dir}
-        onSelect={(path) => {
-          setDir(path);
-          setIsBrowsing(false);
-        }}
-        onClose={() => setIsBrowsing(false)}
-      />
     </section>
   );
 }

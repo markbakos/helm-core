@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Agents tab: manage your Codex and Claude Code profiles. Create a brand-new profile (its folder is made for you, for example `~/.codex-profiles/work`) and use **Sign in** to log in to it in a terminal; add the ones found on this computer; edit each profile's `AGENTS.md` / `CLAUDE.md` (a change made elsewhere meanwhile is not overwritten); list, add and remove its MCP servers; open its folder in your file manager; open a terminal set up for that profile.
+- Projects get **Open folder** and **Terminal** buttons too.
+
+### Changed
+
+- Profiles moved from Setup to the Agents tab.
+
 ## [0.5.1] - 2026-12-14
 
 ### Added

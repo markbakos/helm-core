@@ -7,12 +7,13 @@ import { SessionRail } from "../features/sessions/SessionRail";
 import { dismissSession, renameSession, resumeSession } from "../features/sessions/actions";
 import { displayName } from "../features/sessions/sessionName";
 import { needsYou } from "../features/sessions/status";
+import { AgentsView } from "../features/agents/AgentsView";
 import { ProjectsView } from "../features/projects/ProjectsView";
 import { SetupPanel } from "../features/setup/SetupPanel";
 import { nudge, takePlace } from "../features/terminal/arrange";
 import { TerminalArea } from "../features/terminal/TerminalArea";
 
-type View = "terminals" | "projects" | "setup";
+type View = "terminals" | "projects" | "agents" | "setup";
 
 interface Props {
   overview: Overview;
@@ -24,7 +25,7 @@ interface Props {
 export function Workspace({ overview, isOffline, onChange }: Props) {
   const [openIds, setOpenIds] = usePersistentState<string[]>("helm-core.open-terminals", [], isStringArray);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [view, setView] = useState<View>(overview.profiles.length === 0 || overview.projects.length === 0 ? "setup" : "terminals");
+  const [view, setView] = useState<View>(overview.profiles.length === 0 ? "agents" : overview.projects.length === 0 ? "setup" : "terminals");
   const [isRailOpen, setIsRailOpen] = usePersistentState("helm-core.rail-open", false, isBoolean);
   const [isLaunching, setIsLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +109,9 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           <button aria-current={view === "projects" ? "page" : undefined} onClick={() => setView("projects")}>
             Projects
           </button>
+          <button aria-current={view === "agents" ? "page" : undefined} onClick={() => setView("agents")}>
+            Agents
+          </button>
           <button aria-current={view === "setup" ? "page" : undefined} onClick={() => setView("setup")}>
             Setup
           </button>
@@ -126,10 +130,12 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           </p>
         )}
         {view === "projects" ? (
-          <ProjectsView projects={overview.projects} groups={overview.groups} groupColors={overview.group_colors} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
+          <ProjectsView projects={overview.projects} groups={overview.groups} groupColors={overview.group_colors} sessions={overview.sessions} onShowSessions={showSessions} onOpenSession={openSession} onChanged={onChange} />
+        ) : view === "agents" ? (
+          <AgentsView profiles={overview.profiles} onOpenSession={openSession} onChanged={onChange} />
         ) : view === "setup" ? (
           <>
-            {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}
+            {!isSetUp && <p className="hint">To start: add a profile in Agents, add a project here, then choose “New session”.</p>}
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (

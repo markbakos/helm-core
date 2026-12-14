@@ -204,14 +204,71 @@ impl Store {
         Ok(result)
     }
 
-    /// Resolves a user-typed folder (supports `~`) to an existing, canonical directory.
-    pub fn folder(&self, raw: &str) -> Result<PathBuf, ApiError> {
+    fn expand(&self, raw: &str) -> PathBuf {
         let raw = raw.trim();
-        let expanded = match raw.strip_prefix("~/") {
+        match raw.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),
             None if raw == "~" => self.home.clone(),
             None => PathBuf::from(raw),
+        }
+    }
+
+    /// Makes a brand-new profile: its folder is created (under `~/.codex-profiles` or
+    /// `~/.claude-profiles` unless a folder is given) and registered. Signing in happens afterwards in
+    /// a terminal with that profile's environment.
+    pub fn create_profile(
+        &self,
+        name: &str,
+        harness: Harness,
+        dir: Option<&str>,
+    ) -> Result<Profile, ApiError> {
+        let name = name.trim();
+        let slug: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        if name.is_empty() || name.chars().count() > 60 || slug.is_empty() {
+            return Err(ApiError::invalid(
+                "give the profile a name of up to 60 letters or digits",
+            ));
+        }
+        let path = match dir.map(str::trim).filter(|d| !d.is_empty()) {
+            Some(dir) => self.expand(dir),
+            None => self
+                .home
+                .join(match harness {
+                    Harness::Claude => ".claude-profiles",
+                    _ => ".codex-profiles",
+                })
+                .join(&slug),
         };
+        if path.exists() && !path.is_dir() {
+            return Err(ApiError::invalid(format!(
+                "{} is not a folder",
+                path.display()
+            )));
+        }
+        fs::create_dir_all(&path)
+            .map_err(|e| ApiError::invalid(format!("cannot create {}: {e}", path.display())))?;
+        self.add_profile(
+            &path.to_string_lossy(),
+            Some(name.to_string()),
+            Some(harness),
+        )
+    }
+
+    /// Resolves a user-typed folder (supports `~`) to an existing, canonical directory.
+    pub fn folder(&self, raw: &str) -> Result<PathBuf, ApiError> {
+        let expanded = self.expand(raw);
         let path = fs::canonicalize(&expanded)
             .map_err(|_| ApiError::invalid(format!("{} does not exist", expanded.display())))?;
         path.is_dir()
@@ -722,5 +779,33 @@ mod tests {
         );
         store.remove_group("Work").unwrap();
         assert!(store.snapshot().group_colors.is_empty());
+    }
+
+    #[test]
+    fn a_new_profile_gets_its_folder_in_the_default_place_and_cannot_be_added_twice() {
+        let (dir, store) = setup("newprofile");
+        let profile = store
+            .create_profile(" Work Account! ", Harness::Codex, None)
+            .unwrap();
+        assert_eq!(profile.name, "Work Account!");
+        assert!(profile.dir.ends_with(".codex-profiles/work-account") && profile.dir.is_dir());
+        let claude = store.create_profile("main", Harness::Claude, None).unwrap();
+        assert!(claude.dir.ends_with(".claude-profiles/main"));
+        assert!(
+            store
+                .create_profile("work account", Harness::Codex, None)
+                .is_err(),
+            "same folder twice"
+        );
+        assert!(store.create_profile("  ", Harness::Codex, None).is_err());
+        assert!(store.create_profile("!!!", Harness::Codex, None).is_err());
+        assert!(store.create_profile("x", Harness::Task, None).is_err());
+        std::fs::write(dir.join("afile"), "").unwrap();
+        assert!(
+            store
+                .create_profile("y", Harness::Codex, Some("~/afile"))
+                .is_err(),
+            "a file is not a folder"
+        );
     }
 }

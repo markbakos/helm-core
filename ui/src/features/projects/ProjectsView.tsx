@@ -4,7 +4,7 @@ import type { Project, Session } from "../../shared/api/types";
 import { ProjectGit } from "../git/GitView";
 import { ScriptsPanel } from "../scripts/ScriptsPanel";
 import { ProjectList } from "./ProjectList";
-import { moveProject } from "./projectsApi";
+import { moveProject, openProjectFolder, projectTerminal } from "./projectsApi";
 
 interface Props {
   projects: Project[];
@@ -12,13 +12,14 @@ interface Props {
   groupColors: Record<string, string>;
   sessions: Session[];
   onShowSessions: (sessions: Session[]) => void;
+  onOpenSession: (session: Session) => void;
   onChanged: () => void;
 }
 
 type Tab = "git" | "commands";
 
 /** The Projects tab: the sectioned project list, and for the chosen project its git workbench and its commands. */
-export function ProjectsView({ projects, groups, groupColors, sessions, onShowSessions, onChanged }: Props) {
+export function ProjectsView({ projects, groups, groupColors, sessions, onShowSessions, onOpenSession, onChanged }: Props) {
   const [projectId, setProjectId] = useState<string | null>(projects[0]?.id ?? null);
   const [tab, setTab] = useState<Tab>("git");
   const [error, setError] = useState<string | null>(null);
@@ -26,15 +27,17 @@ export function ProjectsView({ projects, groups, groupColors, sessions, onShowSe
 
   if (!project) return <p className="muted">Add a project in Setup to see it here.</p>;
 
-  const handleSection = async (group: string) => {
+  const run = async (action: () => Promise<unknown>) => {
     setError(null);
     try {
-      await moveProject(project.id, group);
+      await action();
       onChanged();
     } catch (failure) {
       setError(errorMessage(failure));
     }
   };
+
+  const handleSection = (group: string) => run(() => moveProject(project.id, group));
 
   return (
     <div className="git-view">
@@ -50,6 +53,12 @@ export function ProjectsView({ projects, groups, groupColors, sessions, onShowSe
               Commands{(project.scripts?.length ?? 0) > 0 ? ` (${project.scripts?.length})` : ""}
             </button>
           </div>
+          <span className="project-actions">
+            <button onClick={() => void run(() => openProjectFolder(project.id))}>Open folder</button>
+            <button onClick={() => void run(async () => onOpenSession(await projectTerminal(project.id)))} title="A terminal in this project's folder">
+              Terminal
+            </button>
+          </span>
           {groups.length > 0 && (
             <label className="project-section-select">
               Section

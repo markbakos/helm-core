@@ -59,6 +59,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/hook", post(hook))
         .merge(crate::git_api::routes())
         .merge(crate::scripts::routes())
+        .merge(crate::agents::routes())
         .layer(from_fn_with_state(state.guard.clone(), auth::require_token))
 }
 

@@ -60,25 +60,34 @@ fn find(
 
 /// The owner's own shell, so `npm`, `nvm` and the like resolve as they do in their terminal; the
 /// daemon itself may run with a bare service environment.
-fn user_shell() -> String {
+pub fn user_shell() -> String {
     std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/sh".into())
 }
 
-fn shell_args(shell: &str, command: &str) -> Vec<String> {
-    let name = shell.rsplit('/').next().unwrap_or(shell);
-    let flags: &[&str] = if matches!(name, "bash" | "zsh" | "fish" | "ksh") {
-        &["-l", "-i", "-c"]
-    } else {
-        &["-c"]
-    };
-    flags
+/// Flags that make the shell read the owner's profile files, for shells that have them.
+fn login_flags(shell: &str) -> &'static [&'static str] {
+    match shell.rsplit('/').next().unwrap_or(shell) {
+        "bash" | "zsh" | "fish" | "ksh" => &["-l", "-i"],
+        _ => &[],
+    }
+}
+
+/// Arguments that run `command` in the owner's shell.
+pub fn shell_args(shell: &str, command: &str) -> Vec<String> {
+    login_flags(shell)
         .iter()
-        .map(|f| f.to_string())
-        .chain([command.to_string()])
+        .copied()
+        .chain(["-c", command])
+        .map(String::from)
         .collect()
+}
+
+/// Arguments for an interactive shell with nothing to run.
+pub fn shell_interactive_args(shell: &str) -> Vec<String> {
+    login_flags(shell).iter().map(|f| f.to_string()).collect()
 }
 
 fn launch(
