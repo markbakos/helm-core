@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+### Added
+
+- Each project in Setup now has its own Commands section too, so a command for any project (an update script, a deploy, a dev server) can be saved, named and run from there as well as from the Projects tab.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
