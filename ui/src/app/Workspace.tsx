@@ -126,7 +126,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
           </p>
         )}
         {view === "projects" ? (
-          <ProjectsView projects={overview.projects} groups={overview.groups} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
+          <ProjectsView projects={overview.projects} groups={overview.groups} groupColors={overview.group_colors} sessions={overview.sessions} onShowSessions={showSessions} onChanged={onChange} />
         ) : view === "setup" ? (
           <>
             {!isSetUp && <p className="hint">To start: add a profile, add a project, then choose “New session”.</p>}

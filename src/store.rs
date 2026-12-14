@@ -40,6 +40,9 @@ pub struct Project {
     /// No desktop notifications for this project.
     #[serde(default)]
     pub muted: bool,
+    /// Colour tag as `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// Section of the project list this project is filed under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -142,6 +145,9 @@ pub struct Data {
     pub projects: Vec<Project>,
     #[serde(default)]
     pub profiles: Vec<Profile>,
+    /// Colour of each section, by name (a table, so it comes last).
+    #[serde(default)]
+    pub group_colors: std::collections::BTreeMap<String, String>,
 }
 
 pub struct Store {
@@ -238,6 +244,7 @@ impl Store {
                 muted: false,
                 scripts: Vec::new(),
                 group: None,
+                color: None,
             };
             data.projects.push(project.clone());
             Ok(project)
@@ -245,6 +252,11 @@ impl Store {
     }
 
     pub fn update_project(&self, id: &str, patch: ProjectPatch) -> Result<Project, ApiError> {
+        let color = patch
+            .color
+            .as_ref()
+            .map(|c| clean_color(c.as_deref()))
+            .transpose()?;
         self.change(|data| {
             if let Some(Some(profile)) = &patch.profile {
                 require_profile(data, profile)?;
@@ -271,6 +283,9 @@ impl Store {
             if let Some(group) = patch.group {
                 project.group = group;
             }
+            if let Some(color) = color {
+                project.color = color;
+            }
             Ok(project.clone())
         })
     }
@@ -293,10 +308,25 @@ impl Store {
         })
     }
 
+    pub fn set_group_color(&self, name: &str, color: Option<&str>) -> Result<(), ApiError> {
+        let color = clean_color(color)?;
+        self.change(|data| {
+            if !data.groups.iter().any(|g| g == name) {
+                return Err(ApiError::not_found("section"));
+            }
+            match color {
+                Some(color) => data.group_colors.insert(name.to_string(), color),
+                None => data.group_colors.remove(name),
+            };
+            Ok(())
+        })
+    }
+
     /// Projects in the section move back to the unsectioned list.
     pub fn remove_group(&self, name: &str) -> Result<Vec<String>, ApiError> {
         self.change(|data| {
             data.groups.retain(|g| g != name);
+            data.group_colors.remove(name);
             for project in data
                 .projects
                 .iter_mut()
@@ -402,6 +432,26 @@ pub struct ProjectPatch {
     /// Same meaning as `profile`: absent = leave, empty = take out of its section.
     #[serde(default, deserialize_with = "double_option")]
     pub group: Option<Option<String>>,
+    /// Same meaning as `profile`; the colour is `#rrggbb` (or `#rgb`).
+    #[serde(default, deserialize_with = "double_option")]
+    pub color: Option<Option<String>>,
+}
+
+/// `#rgb` or `#rrggbb` in, `#rrggbb` lowercase out; nothing clears the colour.
+fn clean_color(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(raw) = raw.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
+    let hex = raw.strip_prefix('#').unwrap_or(raw);
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) || !matches!(hex.len(), 3 | 6) {
+        return Err(ApiError::invalid("a colour looks like #3b82f6"));
+    }
+    let full: String = if hex.len() == 3 {
+        hex.chars().flat_map(|c| [c, c]).collect()
+    } else {
+        hex.to_string()
+    };
+    Ok(Some(format!("#{}", full.to_ascii_lowercase())))
 }
 
 fn double_option<'de, D: serde::Deserializer<'de>>(
@@ -628,5 +678,49 @@ mod tests {
         store.remove_group("Work").unwrap();
         let after = store.snapshot();
         assert!(after.groups.is_empty() && after.projects[0].group.is_none());
+    }
+
+    #[test]
+    fn colours_are_normalised_checked_and_kept_for_projects_and_sections() {
+        let (dir, store) = setup("colours");
+        let project = store.add_project("~/proj", None, None).unwrap();
+        let set = |color: &str| ProjectPatch {
+            color: Some(Some(color.into())),
+            ..Default::default()
+        };
+        assert_eq!(
+            store
+                .update_project(&project.id, set(" #ABC "))
+                .unwrap()
+                .color
+                .as_deref(),
+            Some("#aabbcc")
+        );
+        assert_eq!(
+            store
+                .update_project(&project.id, set("3B82F6"))
+                .unwrap()
+                .color
+                .as_deref(),
+            Some("#3b82f6")
+        );
+        for bad in ["red", "#12", "#gggggg", "#1234567"] {
+            assert!(
+                store.update_project(&project.id, set(bad)).is_err(),
+                "{bad}"
+            );
+        }
+        store.add_group("Work").unwrap();
+        store.set_group_color("Work", Some("#10B981")).unwrap();
+        assert!(store.set_group_color("Nope", Some("#fff")).is_err());
+        let again = Store::load(&dir, dir.clone()).unwrap().snapshot();
+        assert_eq!(again.group_colors["Work"], "#10b981");
+        assert_eq!(again.projects[0].color.as_deref(), Some("#3b82f6"));
+        assert_eq!(
+            store.update_project(&project.id, set("")).unwrap().color,
+            None
+        );
+        store.remove_group("Work").unwrap();
+        assert!(store.snapshot().group_colors.is_empty());
     }
 }

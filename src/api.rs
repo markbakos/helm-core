@@ -8,7 +8,7 @@ use axum::{
     },
     http::StatusCode,
     middleware::from_fn_with_state,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +46,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         )
         .route("/groups", post(add_group))
         .route("/groups/{name}", delete(remove_group))
+        .route("/groups/{name}/color", put(set_group_color))
         .route("/profiles", post(add_profile))
         .route("/profiles/{id}", delete(remove_profile))
         .route("/settings", patch(update_settings))
@@ -148,6 +149,21 @@ async fn add_group(
     Json(body): Json<NewGroup>,
 ) -> Result<Json<Vec<String>>, ApiError> {
     Ok(Json(state.store.add_group(&body.name)?))
+}
+
+#[derive(Deserialize)]
+struct ColorBody {
+    /// `#rrggbb`; empty clears it.
+    color: String,
+}
+
+async fn set_group_color(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    Json(body): Json<ColorBody>,
+) -> Result<StatusCode, ApiError> {
+    state.store.set_group_color(&name, Some(&body.color))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove_group(

@@ -107,7 +107,7 @@ export function CommitsPanel({ projectId, commits, selected, onSelect, onChanged
                     <li key={file.path}>
                       <button className={`change-name ${selected?.commit === commit.id && selected.path === file.path ? "change-selected" : ""}`} onClick={() => onSelect(commit.id, file.path)}>
                         <span className="kind">{file.status}</span>
-                        <span className="change-path">{file.path}</span>
+                        <span className="change-path">{`\u200e${file.path}`}</span>
                       </button>
                     </li>
                   ))}

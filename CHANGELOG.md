@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Colours for projects and sections: click the dot next to a project or section to choose from ten fresh colours (two rows of five, ordered by hue, different every time it opens, with a Shuffle button), or type any hex code or use the colour input. A project's colour shows as a stripe in the list.
+
+### Fixed
+
+- A file name starting with a dot (such as `.gitignore`) was shown as `gitignore.` in the changes list.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

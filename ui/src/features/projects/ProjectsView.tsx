@@ -9,6 +9,7 @@ import { moveProject } from "./projectsApi";
 interface Props {
   projects: Project[];
   groups: string[];
+  groupColors: Record<string, string>;
   sessions: Session[];
   onShowSessions: (sessions: Session[]) => void;
   onChanged: () => void;
@@ -17,7 +18,7 @@ interface Props {
 type Tab = "git" | "commands";
 
 /** The Projects tab: the sectioned project list, and for the chosen project its git workbench and its commands. */
-export function ProjectsView({ projects, groups, sessions, onShowSessions, onChanged }: Props) {
+export function ProjectsView({ projects, groups, groupColors, sessions, onShowSessions, onChanged }: Props) {
   const [projectId, setProjectId] = useState<string | null>(projects[0]?.id ?? null);
   const [tab, setTab] = useState<Tab>("git");
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export function ProjectsView({ projects, groups, sessions, onShowSessions, onCha
 
   return (
     <div className="git-view">
-      <ProjectList projects={projects} groups={groups} selectedId={project.id} onSelect={setProjectId} onChanged={onChanged} />
+      <ProjectList projects={projects} groups={groups} groupColors={groupColors} selectedId={project.id} onSelect={setProjectId} onChanged={onChanged} />
       <div className="project-detail">
         <header className="project-head">
           <h2>{project.name}</h2>

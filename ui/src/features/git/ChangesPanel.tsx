@@ -114,7 +114,7 @@ export function ChangesPanel({ projectId, status, selectedPath, onSelect, onChan
                 <span className={`kind kind-${change.kind}`} title={change.kind}>
                   {KIND_LABEL[change.kind]}
                 </span>
-                <span className="change-path">{change.path}</span>
+                <span className="change-path">{`\u200e${change.path}`}</span>
               </button>
               {change.kind === "untracked" && (
                 <button className="icon-button" onClick={() => setIgnoring((current) => (current === change.path ? null : change.path))} aria-expanded={ignoring === change.path} aria-label={`Add ${change.path} to .gitignore`} title="Add to .gitignore">

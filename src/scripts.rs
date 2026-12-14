@@ -245,6 +245,7 @@ mod tests {
             muted: false,
             scripts: Vec::new(),
             group: None,
+            color: None,
         }
     }
 

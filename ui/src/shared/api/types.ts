@@ -11,6 +11,8 @@ export interface Project {
   path: string;
   profile?: string;
   muted: boolean;
+  /** Colour tag, `#rrggbb`. */
+  color?: string;
   /** The section of the project list it is filed under. */
   group?: string;
   scripts?: Script[];
@@ -66,6 +68,7 @@ export interface Overview {
   version: string;
   settings: { notifications: boolean };
   groups: string[];
+  group_colors: Record<string, string>;
   projects: Project[];
   profiles: Profile[];
   sessions: Session[];
