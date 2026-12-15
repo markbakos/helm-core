@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /** `#rgb` or `#rrggbb` (the # is optional) as lowercase `#rrggbb`; null when it is not a colour. */
@@ -30,4 +32,19 @@ export function randomPalette(count = 10): string[] {
   return Array.from({ length: count }, (_, index) => (start + index * step + (Math.random() - 0.5) * step * 0.5 + 360) % 360)
     .sort((a, b) => a - b)
     .map((hue) => hslToHex(hue, 60 + Math.random() * 20, 50 + Math.random() * 10));
+}
+
+/** A project's colour: its own, else its section's. */
+export function projectColors(projects: { id: string; color?: string; group?: string }[], groupColors: Record<string, string>): Record<string, string> {
+  const colors: Record<string, string> = {};
+  for (const p of projects) {
+    const color = p.color ?? (p.group ? groupColors[p.group] : undefined);
+    if (color) colors[p.id] = color;
+  }
+  return colors;
+}
+
+/** Sets `--tag`, the colour that the stylesheet paints on tiles, rows and terminal frames. */
+export function tagStyle(color: string | undefined): CSSProperties | undefined {
+  return color ? ({ "--tag": color } as CSSProperties) : undefined;
 }

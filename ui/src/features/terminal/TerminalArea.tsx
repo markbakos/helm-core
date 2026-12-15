@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { tagStyle } from "../../shared/lib/color";
 import type { Session } from "../../shared/api/types";
 import { NameEditor } from "../sessions/NameEditor";
 import { displayName, renameTriggers } from "../sessions/sessionName";
@@ -8,6 +9,8 @@ import { TerminalView } from "./TerminalView";
 
 interface Props {
   sessions: Session[];
+  /** Project colour by project id. */
+  colors: Record<string, string>;
   focusedId: string | null;
   onShowSessions: () => void;
   onMove: (draggedId: string, targetId: string) => void;
@@ -17,7 +20,7 @@ interface Props {
 }
 
 /** Terminals sit in a grid that adds columns as space allows and scrolls instead of shrinking them. */
-export function TerminalArea({ sessions, focusedId, onShowSessions, onMove, onNudge, onHide, onRename }: Props) {
+export function TerminalArea({ colors, sessions, focusedId, onShowSessions, onMove, onNudge, onHide, onRename }: Props) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -40,7 +43,8 @@ export function TerminalArea({ sessions, focusedId, onShowSessions, onMove, onNu
         <section
           key={session.id}
           id={`pane-${session.id}`}
-          className={`pane ${draggingId === session.id ? "pane-dragging" : ""} ${dropTargetId === session.id ? "pane-drop-target" : ""}`}
+          style={tagStyle(colors[session.project_id])}
+          className={`pane tagged ${draggingId === session.id ? "pane-dragging" : ""} ${dropTargetId === session.id ? "pane-drop-target" : ""}`}
           aria-label={`${displayName(session)}, ${session.project_name}`}
           onDragOver={(event) => {
             if (draggingId === null) return;

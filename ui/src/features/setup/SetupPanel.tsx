@@ -63,34 +63,6 @@ function ProjectsSection({ overview, run }: SectionProps) {
   return (
     <section aria-labelledby="projects-heading">
       <h2 id="projects-heading">Projects</h2>
-      <ul className="items">
-        {overview.projects.map((project) => (
-          <li key={project.id}>
-            <span>
-              {project.name} <span className="muted">· {project.path}</span>
-            </span>
-            <span className="row-controls">
-              <select
-                aria-label={`Default profile for ${project.name}`}
-                value={project.profile ?? ""}
-                onChange={(event) => void run(() => api(`/projects/${project.id}`, { method: "PATCH", body: { profile: event.target.value || null } }))}
-              >
-                <option value="">No default profile</option>
-                {overview.profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <label className="choice">
-                <input type="checkbox" checked={project.muted} onChange={(event) => void run(() => api(`/projects/${project.id}`, { method: "PATCH", body: { muted: event.target.checked } }))} />
-                Mute
-              </label>
-              <button onClick={() => void run(() => api(`/projects/${project.id}`, { method: "DELETE" }))}>Remove</button>
-            </span>
-          </li>
-        ))}
-      </ul>
       <form
         className="inline-form"
         onSubmit={(event) => {
@@ -123,10 +95,39 @@ function ProjectsSection({ overview, run }: SectionProps) {
         </label>
         <button type="submit">Add project</button>
       </form>
+      <ul className="items">
+        {overview.projects.map((project) => (
+          <li key={project.id}>
+            <span>
+              {project.name} <span className="muted">· {project.path}</span>
+            </span>
+            <span className="row-controls">
+              <select
+                aria-label={`Default profile for ${project.name}`}
+                value={project.profile ?? ""}
+                onChange={(event) => void run(() => api(`/projects/${project.id}`, { method: "PATCH", body: { profile: event.target.value || null } }))}
+              >
+                <option value="">No default profile</option>
+                {overview.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <label className="choice">
+                <input type="checkbox" checked={project.muted} onChange={(event) => void run(() => api(`/projects/${project.id}`, { method: "PATCH", body: { muted: event.target.checked } }))} />
+                Mute
+              </label>
+              <button onClick={() => void run(() => api(`/projects/${project.id}`, { method: "DELETE" }))}>Remove</button>
+            </span>
+          </li>
+        ))}
+      </ul>
       <FolderPicker
         isOpen={isBrowsing}
         title="Choose a project folder"
         startPath={path}
+        places={[...new Set(overview.projects.map((p) => p.path.replace(/\/[^/]*$/, "") || "/"))]}
         onSelect={(selected) => {
           setPath(selected);
           setIsBrowsing(false);

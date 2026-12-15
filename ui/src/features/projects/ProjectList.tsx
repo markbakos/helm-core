@@ -3,6 +3,7 @@ import { errorMessage } from "../../shared/api/client";
 import type { Project } from "../../shared/api/types";
 import { isStringArray, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { ProjectGitSummary } from "../git/ProjectGitSummary";
+import { tagStyle } from "../../shared/lib/color";
 import { ColorPicker } from "../../shared/ui/ColorPicker";
 import { addGroup, colorGroup, colorProject, moveProject, removeGroup } from "./projectsApi";
 
@@ -65,7 +66,7 @@ export function ProjectList({ projects, groups, groupColors, selectedId, onSelec
         const title = section === NO_SECTION ? (hasGroups ? "No section" : "Projects") : section;
         return (
           <section key={section || "none"} className={`project-section ${overSection === section ? "drop-target" : ""}`} onDragOver={(event) => { if (dragId) { event.preventDefault(); setOverSection(section); } }} onDragLeave={() => setOverSection((current) => (current === section ? null : current))} onDrop={(event) => { event.preventDefault(); handleDrop(section); }}>
-            <header className="project-section-head">
+            <header className="project-section-head tagged" style={tagStyle(groupColors[section])}>
               <button className="link-button" aria-expanded={!isCollapsed} onClick={() => setCollapsed((all) => (isCollapsed ? all.filter((s) => s !== section) : [...all, section]))}>
                 <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span> {title} <span className="muted">{members.length}</span>
               </button>
@@ -82,7 +83,7 @@ export function ProjectList({ projects, groups, groupColors, selectedId, onSelec
               <ul>
                 {members.map((p) => (
                   <li key={p.id} draggable onDragStart={(event) => { event.dataTransfer.setData("text/plain", p.id); event.dataTransfer.effectAllowed = "move"; setDragId(p.id); }} onDragEnd={() => { setDragId(null); setOverSection(null); }}>
-                    <span className="project-tile" style={{ borderLeftColor: p.color ?? "transparent" }}>
+                    <span className="project-tile tagged" style={tagStyle(p.color ?? groupColors[section])}>
                       <button className="git-project" aria-current={p.id === selectedId ? "true" : undefined} onClick={() => onSelect(p.id)}>
                         <ProjectGitSummary project={p} />
                       </button>

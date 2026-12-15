@@ -1200,7 +1200,7 @@ button.primary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  border-left: 3px solid transparent;
+  border-left: 4px solid var(--tag, transparent);
   border-radius: 4px;
   padding-right: var(--space-2);
 }
@@ -1332,4 +1332,64 @@ button.primary {
 
 .profile-new .field-row button {
   flex: none;
+}
+
+/* Project colours: `--tag` is set inline from the project's colour, else its section's. */
+.project-tile.tagged[style],
+.project-section-head.tagged[style] {
+  background: color-mix(in srgb, var(--tag) 16%, transparent);
+}
+
+.pane.tagged[style] {
+  border: 2px solid var(--tag);
+}
+
+.pane.tagged[style] .pane-header {
+  background: color-mix(in srgb, var(--tag) 24%, var(--surface));
+}
+
+.project-section-head.tagged {
+  border-left: 4px solid var(--tag, transparent);
+  padding: var(--space-1) var(--space-2);
+  border-radius: 4px;
+}
+
+.rail-content section.tagged,
+.queue li.tagged {
+  border-left: 4px solid var(--tag, transparent);
+  padding-left: var(--space-2);
+  border-radius: 4px;
+}
+
+h2.tagged[style] {
+  border-left: 6px solid var(--tag);
+  padding-left: var(--space-2);
+}
+
+/* Folder picker */
+.dialog .picker-path {
+  flex-direction: row;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.picker-path input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+}
+
+.picker-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+
+.picker-places button {
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

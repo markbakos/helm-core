@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../shared/api/client";
+import { projectColors } from "../shared/lib/color";
 import { isBoolean, isStringArray, usePersistentState } from "../shared/hooks/usePersistentState";
 import type { Overview, Session } from "../shared/api/types";
 import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
@@ -14,6 +15,7 @@ import { nudge, takePlace } from "../features/terminal/arrange";
 import { TerminalArea } from "../features/terminal/TerminalArea";
 
 type View = "terminals" | "projects" | "agents" | "setup";
+const isView = (value: unknown): value is View => value === "terminals" || value === "projects" || value === "agents" || value === "setup";
 
 interface Props {
   overview: Overview;
@@ -25,7 +27,7 @@ interface Props {
 export function Workspace({ overview, isOffline, onChange }: Props) {
   const [openIds, setOpenIds] = usePersistentState<string[]>("helm-core.open-terminals", [], isStringArray);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [view, setView] = useState<View>(overview.profiles.length === 0 ? "agents" : overview.projects.length === 0 ? "setup" : "terminals");
+  const [view, setView] = usePersistentState<View>("helm-core.view", overview.profiles.length === 0 ? "agents" : overview.projects.length === 0 ? "setup" : "terminals", isView);
   const [isRailOpen, setIsRailOpen] = usePersistentState("helm-core.rail-open", false, isBoolean);
   const [isLaunching, setIsLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
   };
 
   const openSessions = openIds.flatMap((id) => overview.sessions.find((s) => s.id === id) ?? []);
+  const colors = projectColors(overview.projects, overview.group_colors);
   const isSetUp = overview.profiles.length > 0 && overview.projects.length > 0;
 
   return (
@@ -121,7 +124,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
         </button>
       </header>
       <aside id="session-rail" className="rail" aria-label="Sessions" hidden={!isRailOpen}>
-        <SessionRail sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} onRename={(s, name) => void handleRename(s, name)} />
+        <SessionRail colors={colors} sessions={overview.sessions} openIds={openIds} onOpen={openSession} onResume={(s) => void handleResume(s)} onDismiss={(s) => void handleDismiss(s)} onRename={(s, name) => void handleRename(s, name)} />
       </aside>
       <main className="stage">
         {error && (
@@ -139,7 +142,7 @@ export function Workspace({ overview, isOffline, onChange }: Props) {
             <SetupPanel overview={overview} onChange={onChange} />
           </>
         ) : (
-          <TerminalArea sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onRename={(s, name) => void handleRename(s, name)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
+          <TerminalArea colors={colors} sessions={openSessions} focusedId={focusedId} onShowSessions={() => setIsRailOpen(true)} onRename={(s, name) => void handleRename(s, name)} onMove={(from, to) => setOpenIds((ids) => takePlace(ids, from, to))} onNudge={(id, step) => setOpenIds((ids) => nudge(ids, id, step))} onHide={(s) => setOpenIds((ids) => ids.filter((id) => id !== s.id))} />
         )}
       </main>
       <NewSessionDialog isOpen={isLaunching} overview={overview} onClose={() => setIsLaunching(false)} onStarted={(session) => { openSession(session); onChange(); }} />

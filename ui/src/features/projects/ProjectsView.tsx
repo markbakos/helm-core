@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Project, Session } from "../../shared/api/types";
+import { projectColors, tagStyle } from "../../shared/lib/color";
 import { ProjectGit } from "../git/GitView";
 import { ScriptsPanel } from "../scripts/ScriptsPanel";
 import { ProjectList } from "./ProjectList";
@@ -20,8 +22,8 @@ type Tab = "git" | "commands";
 
 /** The Projects tab: the sectioned project list, and for the chosen project its git workbench and its commands. */
 export function ProjectsView({ projects, groups, groupColors, sessions, onShowSessions, onOpenSession, onChanged }: Props) {
-  const [projectId, setProjectId] = useState<string | null>(projects[0]?.id ?? null);
-  const [tab, setTab] = useState<Tab>("git");
+  const [projectId, setProjectId] = usePersistentState<string>("helm-core.project", projects[0]?.id ?? "", isString);
+  const [tab, setTab] = usePersistentState<Tab>("helm-core.project-tab", "git", (v): v is Tab => v === "git" || v === "commands");
   const [error, setError] = useState<string | null>(null);
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
 
@@ -44,7 +46,7 @@ export function ProjectsView({ projects, groups, groupColors, sessions, onShowSe
       <ProjectList projects={projects} groups={groups} groupColors={groupColors} selectedId={project.id} onSelect={setProjectId} onChanged={onChanged} />
       <div className="project-detail">
         <header className="project-head">
-          <h2>{project.name}</h2>
+          <h2 className="tagged" style={tagStyle(projectColors(projects, groupColors)[project.id])}>{project.name}</h2>
           <div role="tablist" aria-label="Project" className="subtabs">
             <button role="tab" aria-selected={tab === "git"} onClick={() => setTab("git")}>
               Git

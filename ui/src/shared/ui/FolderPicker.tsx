@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
+import { isString, isStringArray, usePersistentState } from "../hooks/usePersistentState";
 import type { FolderListing } from "../api/types";
 
 interface Props {
@@ -7,6 +8,8 @@ interface Props {
   title: string;
   /** Folder to start in; falls back to the home folder if it cannot be opened. */
   startPath?: string;
+  /** Folders worth jumping to, such as where the existing projects live. */
+  places?: string[];
   onSelect: (path: string) => void;
   onClose: () => void;
 }
@@ -18,20 +21,26 @@ function breadcrumbs(path: string): { label: string; path: string }[] {
 }
 
 /** A folder browser backed by the daemon, because a web page cannot see real paths. */
-export function FolderPicker({ isOpen, title, startPath, onSelect, onClose }: Props) {
+export function FolderPicker({ isOpen, title, startPath, places = [], onSelect, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [target, setTarget] = useState<string | undefined>(undefined);
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  // Where you last browsed and what you picked lately, so the picker opens where you left off.
+  const [lastFolder, setLastFolder] = usePersistentState<string>("helm-core.last-folder", "", isString);
+  const [recent, setRecent] = usePersistentState<string[]>("helm-core.recent-folders", [], isStringArray);
   // After falling back to the home folder, the reason stays visible until the user navigates.
   const keepErrorRef = useRef(false);
+
+  const quickPlaces = [...new Set(["~", ...places, ...recent])].filter((place) => place !== listing?.path);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (isOpen && !dialog.open) {
-      setTarget(startPath?.trim() || undefined);
+      setTarget(startPath?.trim() || lastFolder || undefined);
       dialog.showModal();
     }
     if (!isOpen && dialog.open) dialog.close();
@@ -45,6 +54,8 @@ export function FolderPicker({ isOpen, title, startPath, onSelect, onClose }: Pr
     api<FolderListing>(`/browse?${query}`, { signal: controller.signal })
       .then((next) => {
         setListing(next);
+        setDraft(next.path);
+        setLastFolder(next.path);
         if (keepErrorRef.current) keepErrorRef.current = false;
         else setError(null);
       })
@@ -63,6 +74,26 @@ export function FolderPicker({ isOpen, title, startPath, onSelect, onClose }: Pr
   return (
     <dialog ref={dialogRef} className="dialog picker" onClose={onClose} aria-labelledby="picker-title">
       <h2 id="picker-title">{title}</h2>
+      <form
+        className="picker-path"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft.trim()) setTarget(draft.trim());
+        }}
+      >
+        <input value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Folder path" placeholder="Type or paste a path, then press Enter" spellCheck={false} />
+        <button type="submit">Go</button>
+      </form>
+      {quickPlaces.length > 0 && (
+        <div className="picker-places" aria-label="Quick places">
+          <span className="muted">Jump to</span>
+          {quickPlaces.map((place) => (
+            <button key={place} type="button" title={place} onClick={() => setTarget(place)}>
+              {place === "~" ? "Home" : place}
+            </button>
+          ))}
+        </div>
+      )}
       {listing && (
         <nav aria-label="Current folder" className="crumbs">
           {breadcrumbs(listing.path).map((crumb, index, all) => (
@@ -105,7 +136,11 @@ export function FolderPicker({ isOpen, title, startPath, onSelect, onClose }: Pr
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="primary" disabled={!listing} onClick={() => listing && onSelect(listing.path)}>
+        <button type="button" className="primary" disabled={!listing} onClick={() => {
+            if (!listing) return;
+            setRecent((all) => [listing.path, ...all.filter((p) => p !== listing.path)].slice(0, 5));
+            onSelect(listing.path);
+          }}>
           Select this folder
         </button>
       </div>

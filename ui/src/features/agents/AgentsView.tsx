@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Profile, Session } from "../../shared/api/types";
 import { openProfileFolder, profileTerminal, removeProfile } from "./agentsApi";
@@ -16,8 +17,8 @@ type Tab = "instructions" | "mcp";
 
 /** The Agents tab: every profile, with its instructions file, MCP servers, folder and terminal. */
 export function AgentsView({ profiles, onOpenSession, onChanged }: Props) {
-  const [profileId, setProfileId] = useState<string | null>(profiles[0]?.id ?? null);
-  const [tab, setTab] = useState<Tab>("instructions");
+  const [profileId, setProfileId] = usePersistentState<string>("helm-core.profile", profiles[0]?.id ?? "", isString);
+  const [tab, setTab] = usePersistentState<Tab>("helm-core.agent-tab", "instructions", (v): v is Tab => v === "instructions" || v === "mcp");
   const [error, setError] = useState<string | null>(null);
   const profile = profiles.find((p) => p.id === profileId) ?? profiles[0] ?? null;
 
