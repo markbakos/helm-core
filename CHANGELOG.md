@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop now runs a command's stop command even when its start command has already exited (for example `docker compose up -d`), and the Stop button stays available for commands that have one.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added

@@ -16,7 +16,7 @@ use crate::{
     api::AppState,
     error::ApiError,
     sessions::{Manager, ScriptRun, Session, SessionMeta, Spec, now_ms},
-    store::{Project, Script, Step},
+    store::{Project, Script},
 };
 
 const CTRL_C_GRACE: Duration = Duration::from_secs(10);
@@ -200,16 +200,21 @@ async fn stop(
         .collect();
     tokio::spawn(async move {
         // Last started stops first: the app goes down before the database it uses.
-        for session in running.into_iter().rev() {
-            let step = session.meta.script.as_ref().map_or(0, |r| r.step);
-            let stop = script.steps.get(step).and_then(|s: &Step| s.stop.clone());
-            stop_one(&session, stop, &project).await;
+        // A step with a stop command is stopped even when its start command already exited
+        // (`docker compose up -d` leaves things running but ends itself).
+        for (index, step) in script.steps.iter().enumerate().rev() {
+            let session = running
+                .iter()
+                .find(|s| s.meta.script.as_ref().map_or(0, |r| r.step) == index);
+            if step.stop.is_some() || session.is_some() {
+                stop_one(session.map(|s| &**s), step.stop.clone(), &project).await;
+            }
         }
     });
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn stop_one(session: &Session, stop: Option<String>, project: &Project) {
+async fn stop_one(session: Option<&Session>, stop: Option<String>, project: &Project) {
     let grace = match &stop {
         Some(command) => {
             let shell = user_shell();
@@ -227,11 +232,14 @@ async fn stop_one(session: &Session, stop: Option<String>, project: &Project) {
             STOP_COMMAND_GRACE
         }
         None => {
-            let _ = session.write(b"\x03");
+            if let Some(session) = session {
+                let _ = session.write(b"\x03");
+            }
             CTRL_C_GRACE
         }
     };
     let deadline = tokio::time::Instant::now() + grace;
+    let Some(session) = session else { return };
     while session.is_running() {
         if tokio::time::Instant::now() >= deadline {
             session.kill();
@@ -244,6 +252,7 @@ async fn stop_one(session: &Session, stop: Option<String>, project: &Project) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::Step;
 
     fn project() -> Project {
         Project {
@@ -293,7 +302,7 @@ mod tests {
         launch(&sessions, "/bin/sh", &project, &script, 0).unwrap();
         let run = sessions.script_sessions("p", "s").remove(0);
         assert!(run.is_running());
-        stop_one(&run, None, &project).await;
+        stop_one(Some(&run), None, &project).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(!run.is_running());
         assert!(
@@ -316,9 +325,28 @@ mod tests {
         let (project, script) = (project(), script(&[&wait]));
         launch(&sessions, "/bin/sh", &project, &script, 0).unwrap();
         let run = sessions.script_sessions("p", "s").remove(0);
-        stop_one(&run, Some(format!("touch {}", marker.display())), &project).await;
+        stop_one(
+            Some(&run),
+            Some(format!("touch {}", marker.display())),
+            &project,
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(!run.is_running());
+        let _ = std::fs::remove_file(&marker);
+    }
+
+    #[tokio::test]
+    async fn the_stop_command_runs_even_when_nothing_is_running() {
+        let marker =
+            std::env::temp_dir().join(format!("helm-core-detached-{}", std::process::id()));
+        stop_one(
+            None,
+            Some(format!("touch {}", marker.display())),
+            &project(),
+        )
+        .await;
+        assert!(marker.exists());
         let _ = std::fs::remove_file(&marker);
     }
 }
