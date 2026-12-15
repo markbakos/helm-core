@@ -86,14 +86,12 @@ export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
                   {live.length > 0 ? `Running ${live.length}/${script.steps.length}` : failed ? `Exited (code ${failed.exit_code})` : runs.length > 0 ? "Stopped" : "Not running"}
                 </span>
                 <span className="script-actions">
-                  {live.length === 0 && (
-                    <button className="primary" onClick={() => void run(() => startScript(project.id, script.id))}>
-                      Start
-                    </button>
-                  )}
-                  {(live.length > 0 || script.steps.some((s) => s.stop)) && (
-                    <button onClick={() => void run(() => stopScript(project.id, script.id))}>Stop</button>
-                  )}
+                  <button className="primary" disabled={live.length > 0} onClick={() => void run(() => startScript(project.id, script.id))}>
+                    Start
+                  </button>
+                  <button onClick={() => void run(() => stopScript(project.id, script.id))} title={script.steps.some((s) => s.stop) ? "Runs the stop commands" : "Sends Ctrl+C to what is running"}>
+                    Stop
+                  </button>
                   <button onClick={() => onShow(runs)} disabled={runs.length === 0}>
                     Output
                   </button>

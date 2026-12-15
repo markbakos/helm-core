@@ -2,7 +2,11 @@
 //! terminal so its output stays readable. Stopping sends Ctrl+C, or runs the command the owner
 //! gave for it, and kills what is still alive afterwards.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
@@ -18,6 +22,21 @@ use crate::{
     sessions::{Manager, ScriptRun, Session, SessionMeta, Spec, now_ms},
     store::{Project, Script},
 };
+
+/// Bumped by every Start and Stop of a script, so a start that is still working through its later
+/// commands notices it was stopped or replaced.
+static RUNS: LazyLock<Mutex<HashMap<(String, String), u64>>> = LazyLock::new(Default::default);
+
+fn bump(project: &str, script: &str) -> u64 {
+    let mut runs = RUNS.lock().unwrap();
+    let n = runs.entry((project.into(), script.into())).or_default();
+    *n += 1;
+    *n
+}
+
+fn is_current(project: &str, script: &str, run: u64) -> bool {
+    RUNS.lock().unwrap().get(&(project.into(), script.into())) == Some(&run)
+}
 
 const CTRL_C_GRACE: Duration = Duration::from_secs(10);
 const STOP_COMMAND_GRACE: Duration = Duration::from_secs(30);
@@ -155,25 +174,49 @@ async fn start(
     }
     let shell = user_shell();
     launch(&state.sessions, &shell, &project, &script, 0)?;
+    let run = bump(&project_id, &script_id);
     if script.steps.len() > 1 {
-        tokio::spawn(launch_rest(state.sessions.clone(), shell, project, script));
+        tokio::spawn(launch_rest(
+            state.sessions.clone(),
+            shell,
+            project,
+            script,
+            run,
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Starts the later commands one by one. Stops early when nothing of the script is running any
-/// more, so a Stop pressed during a delay is not undone by the commands still waiting.
-async fn launch_rest(sessions: Arc<Manager>, shell: String, project: Project, script: Script) {
+/// Starts the later commands one by one, each after the delay set on the one before. A command
+/// that already finished successfully (`docker compose up -d` does) does not hold the rest back;
+/// one that failed, or a Stop or a new Start, ends the sequence.
+async fn launch_rest(
+    sessions: Arc<Manager>,
+    shell: String,
+    project: Project,
+    script: Script,
+    run: u64,
+) {
     for step in 1..script.steps.len() {
         tokio::time::sleep(Duration::from_secs(
             script.steps[step - 1].delay_secs.into(),
         ))
         .await;
-        let alive = sessions
+        if !is_current(&project.id, &script.id, run) {
+            return;
+        }
+        let failed = sessions
             .script_sessions(&project.id, &script.id)
             .iter()
-            .any(|s| s.is_running());
-        if !alive {
+            .any(|s| {
+                s.meta.script.as_ref().is_some_and(|r| r.step == step - 1)
+                    && s.exit_code().is_some_and(|code| code != 0)
+            });
+        if failed {
+            eprintln!(
+                "step {step} of “{}” failed; the later commands were not started",
+                script.name
+            );
             return;
         }
         if let Err(error) = launch(&sessions, &shell, &project, &script, step) {
@@ -192,6 +235,7 @@ async fn stop(
     Path((project_id, script_id)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let (project, script) = find(&state, &project_id, &script_id)?;
+    bump(&project_id, &script_id);
     let running: Vec<_> = state
         .sessions
         .script_sessions(&project_id, &script_id)
@@ -348,5 +392,43 @@ mod tests {
         .await;
         assert!(marker.exists());
         let _ = std::fs::remove_file(&marker);
+    }
+
+    async fn run_all(name: &str, commands: &[&str]) -> (std::path::PathBuf, Arc<Manager>) {
+        let dir = std::env::temp_dir().join(format!("helm-core-seq-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sessions = Manager::load(&dir).unwrap();
+        let mut script = script(commands);
+        script.id = format!("seq-{name}");
+        let project = project();
+        launch(&sessions, "/bin/sh", &project, &script, 0).unwrap();
+        let run = bump("p", &script.id);
+        launch_rest(sessions.clone(), "/bin/sh".into(), project, script, run).await;
+        (dir, sessions)
+    }
+
+    #[tokio::test]
+    async fn later_commands_start_after_an_earlier_one_exits_successfully() {
+        let a = std::env::temp_dir().join(format!("helm-core-seq-a-{}", std::process::id()));
+        let b = std::env::temp_dir().join(format!("helm-core-seq-b-{}", std::process::id()));
+        let (ca, cb) = (
+            format!("touch {}", a.display()),
+            format!("touch {}", b.display()),
+        );
+        run_all("ok", &["true", &ca, &cb]).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(a.exists() && b.exists());
+        let _ = (std::fs::remove_file(&a), std::fs::remove_file(&b));
+    }
+
+    #[tokio::test]
+    async fn a_failed_command_holds_back_the_rest() {
+        let m = std::env::temp_dir().join(format!("helm-core-seq-m-{}", std::process::id()));
+        let _ = std::fs::remove_file(&m);
+        let touch = format!("touch {}", m.display());
+        run_all("fail", &["exit 3", &touch]).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(!m.exists());
     }
 }

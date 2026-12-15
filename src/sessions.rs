@@ -270,6 +270,11 @@ impl Session {
         }
     }
 
+    /// How the process ended; None while it is alive.
+    pub fn exit_code(&self) -> Option<i32> {
+        self.status.lock().unwrap().exit_code
+    }
+
     pub fn is_running(&self) -> bool {
         self.status.lock().unwrap().state != State::Stopped
     }

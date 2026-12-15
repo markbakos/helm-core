@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0] - 2026-12-15
 
+### Fixed
+
+- A command with several steps now starts all of them even when an earlier one finishes by itself with success (such as `docker compose up -d`). A step that fails, or pressing Stop, holds back the ones still waiting.
+- Start and Stop are separate buttons that are always there. Stop runs the stop commands, or sends Ctrl+C to what is running, whether or not Helm Core sees the start command still running.
+
 ### Added
 
 - Project colours show everywhere: a tinted tile and bar for projects and sections, a coloured bar on each session in the Sessions list, and a coloured frame and header on each terminal. A project without its own colour uses its section's.
