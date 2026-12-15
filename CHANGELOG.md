@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+### Added
+
+- Project colours show everywhere: a tinted tile and bar for projects and sections, a coloured bar on each session in the Sessions list, and a coloured frame and header on each terminal. A project without its own colour uses its section's.
+- The folder picker has a path box (type or paste, then Enter), a "Jump to" row with Home, the folders your projects live in and recently chosen folders, and it opens where you last browsed.
+
+### Changed
+
+- Helm Core remembers where you were: the open view, the chosen project and its Git/Commands tab, and the chosen profile and its tab in Agents survive switching tabs and reloading.
+- In Setup the add-project form is at the top, above the project list.
+
 ## [0.6.1] - 2026-12-15
 
 ### Fixed
