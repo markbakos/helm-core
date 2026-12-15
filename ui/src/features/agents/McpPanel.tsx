@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Profile } from "../../shared/api/types";
 import { addMcpServer, fetchMcpServers, removeMcpServer, type McpServer } from "./agentsApi";
@@ -6,10 +7,10 @@ import { addMcpServer, fetchMcpServers, removeMcpServer, type McpServer } from "
 /** The MCP servers a profile has set up: list, add (a local command or a web address) and remove. */
 export function McpPanel({ profile }: { profile: Profile }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
-  const [kind, setKind] = useState<"stdio" | "http">("stdio");
-  const [name, setName] = useState("");
-  const [target, setTarget] = useState("");
-  const [env, setEnv] = useState("");
+  const [kind, setKind] = usePersistentState<"stdio" | "http">("helm-core.mcp-kind", "stdio", (v): v is "stdio" | "http" => v === "stdio" || v === "http");
+  const [name, setName] = usePersistentState(`helm-core.mcp-name.${profile.id}`, "", isString);
+  const [target, setTarget] = usePersistentState(`helm-core.mcp-target.${profile.id}`, "", isString);
+  const [env, setEnv] = usePersistentState(`helm-core.mcp-env.${profile.id}`, "", isString);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

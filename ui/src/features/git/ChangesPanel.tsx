@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../../shared/api/client";
 import type { ChangeKind, GitChange, GitStatus } from "../../shared/api/types";
-import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
+import { isBoolean, isBooleanRecord, isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { commitFiles, discardChange, ignorePath } from "./gitApi";
 
 const KIND_LABEL: Record<ChangeKind, string> = {
@@ -23,9 +23,9 @@ interface Props {
 
 /** The commit window: every changed file with a checkbox, a message, and Commit / Commit and Push. */
 export function ChangesPanel({ projectId, status, selectedPath, onSelect, onChanged }: Props) {
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [toggled, setToggled] = usePersistentState<Record<string, boolean>>(`helm-core.changes-toggled.${projectId}`, {}, isBooleanRecord);
   const [message, setMessage] = usePersistentState(`helm-core.commit-message.${projectId}`, "", isString);
-  const [isAmending, setIsAmending] = useState(false);
+  const [isAmending, setIsAmending] = usePersistentState(`helm-core.amend.${projectId}`, false, isBoolean);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

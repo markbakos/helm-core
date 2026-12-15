@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Mode, Overview, Session } from "../../shared/api/types";
 import { startSession } from "./actions";
@@ -18,9 +19,9 @@ interface Props {
 
 export function NewSessionDialog({ isOpen, overview, onClose, onStarted }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [projectId, setProjectId] = useState("");
-  const [profileChoice, setProfileChoice] = useState("");
-  const [mode, setMode] = useState<Mode>("continue");
+  const [projectId, setProjectId] = usePersistentState("helm-core.new-session-project", "", isString);
+  const [profileChoice, setProfileChoice] = usePersistentState("helm-core.new-session-profile", "", isString);
+  const [mode, setMode] = usePersistentState<Mode>("helm-core.new-session-mode", "continue", (v): v is Mode => v === "new" || v === "continue" || v === "pick" || v === "resume");
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
 

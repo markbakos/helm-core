@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { isBoolean, isBooleanRecord, isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { ApiError, errorMessage } from "../../shared/api/client";
 import type { GitBranch, GitStatus } from "../../shared/api/types";
 import { buildBranchTree, countBranches, filterBranches, hasCurrent, mainBranch, type BranchNode } from "./branchTree";
@@ -15,15 +16,15 @@ interface Props {
 /** Local and remote branches: switch, create, rename and delete. */
 export function BranchesPanel({ projectId, status, refreshKey, onChanged }: Props) {
   const [branches, setBranches] = useState<GitBranch[]>([]);
-  const [isCreating, setIsCreating] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [start, setStart] = useState("");
+  const [isCreating, setIsCreating] = usePersistentState(`helm-core.branch-creating.${projectId}`, false, isBoolean);
+  const [newName, setNewName] = usePersistentState(`helm-core.branch-new-name.${projectId}`, "", isString);
+  const [start, setStart] = usePersistentState(`helm-core.branch-start.${projectId}`, "", isString);
   const [version, setVersion] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = usePersistentState(`helm-core.branch-search.${projectId}`, "", isString);
   // Folders the owner toggled; the one holding the current branch starts open, the rest closed.
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [toggled, setToggled] = usePersistentState<Record<string, boolean>>(`helm-core.branch-folders.${projectId}`, {}, isBooleanRecord);
 
   useEffect(() => {
     const controller = new AbortController();

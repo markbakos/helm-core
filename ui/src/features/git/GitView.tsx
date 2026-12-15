@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Project } from "../../shared/api/types";
 import { BranchesPanel } from "./BranchesPanel";
@@ -8,10 +9,13 @@ import { DiffView, type DiffTarget } from "./DiffView";
 import { fetchRemote, pullBranch, pushBranch } from "./gitApi";
 import { useGitStatus } from "./useGitStatus";
 
+const isDiffTarget = (v: unknown): v is DiffTarget | null =>
+  v === null || (typeof v === "object" && typeof (v as DiffTarget).path === "string" && ((v as DiffTarget).commit === undefined || typeof (v as DiffTarget).commit === "string"));
+
 /** One project's git workbench: commit window, diffs, unpushed commits and branches. */
 export function ProjectGit({ project }: { project: Project }) {
   const { status, error, reload } = useGitStatus(project.id, 3000);
-  const [chosen, setChosen] = useState<DiffTarget | null>(null);
+  const [chosen, setChosen] = usePersistentState<DiffTarget | null>(`helm-core.diff.${project.id}`, null, isDiffTarget);
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 

@@ -1,19 +1,24 @@
-import { useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import type { Script, ScriptStep } from "../../shared/api/types";
 
 interface Props {
   initial: Script;
+  /** Where the unsaved edits are remembered. */
+  draftKey: string;
   onSave: (script: Script) => void;
   onCancel: () => void;
   onDelete?: () => void;
 }
 
+const isSteps = (v: unknown): v is ScriptStep[] =>
+  Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "object" && s !== null && typeof s.command === "string" && typeof s.delay_secs === "number");
+
 const BLANK_STEP: ScriptStep = { command: "", delay_secs: 0 };
 
 /** Edits one script: a name and the commands to run, in order. */
-export function ScriptEditor({ initial, onSave, onCancel, onDelete }: Props) {
-  const [name, setName] = useState(initial.name);
-  const [steps, setSteps] = useState<ScriptStep[]>(initial.steps.length > 0 ? initial.steps : [BLANK_STEP]);
+export function ScriptEditor({ draftKey, initial, onSave, onCancel, onDelete }: Props) {
+  const [name, setName] = usePersistentState(`${draftKey}.name`, initial.name, isString);
+  const [steps, setSteps] = usePersistentState<ScriptStep[]>(`${draftKey}.steps`, initial.steps.length > 0 ? initial.steps : [BLANK_STEP], isSteps);
 
   const change = (index: number, patch: Partial<ScriptStep>) => setSteps((all) => all.map((step, i) => (i === index ? { ...step, ...patch } : step)));
   const move = (index: number, by: -1 | 1) =>

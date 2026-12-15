@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { api, errorMessage } from "../../shared/api/client";
 import type { AgentHarness, Candidate, Profile } from "../../shared/api/types";
 import { FolderPicker } from "../../shared/ui/FolderPicker";
@@ -16,9 +17,9 @@ interface Props {
 /** Every profile, the ones found on this computer to add, and a form for making a new one. */
 export function ProfileList({ profiles, selectedId, onSelect, onChanged }: Props) {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [harness, setHarness] = useState<AgentHarness>("codex");
-  const [name, setName] = useState("");
-  const [dir, setDir] = useState("");
+  const [harness, setHarness] = usePersistentState<AgentHarness>("helm-core.new-profile-harness", "codex", (v): v is AgentHarness => v === "codex" || v === "claude");
+  const [name, setName] = usePersistentState("helm-core.new-profile-name", "", isString);
+  const [dir, setDir] = usePersistentState("helm-core.new-profile-dir", "", isString);
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

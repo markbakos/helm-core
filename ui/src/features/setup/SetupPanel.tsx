@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { api, errorMessage } from "../../shared/api/client";
 import type { Overview } from "../../shared/api/types";
 import { FolderPicker } from "../../shared/ui/FolderPicker";
@@ -56,8 +57,8 @@ function NotificationsSection({ overview, run }: SectionProps) {
 }
 
 function ProjectsSection({ overview, run }: SectionProps) {
-  const [path, setPath] = useState("");
-  const [profile, setProfile] = useState("");
+  const [path, setPath] = usePersistentState("helm-core.setup-path", "", isString);
+  const [profile, setProfile] = usePersistentState("helm-core.setup-profile", "", isString);
   const [isBrowsing, setIsBrowsing] = useState(false);
 
   return (

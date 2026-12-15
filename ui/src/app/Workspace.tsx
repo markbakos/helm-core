@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../shared/api/client";
 import { projectColors } from "../shared/lib/color";
-import { isBoolean, isStringArray, usePersistentState } from "../shared/hooks/usePersistentState";
+import { isBoolean, isNullableString, isStringArray, usePersistentState } from "../shared/hooks/usePersistentState";
 import type { Overview, Session } from "../shared/api/types";
 import { NewSessionDialog } from "../features/sessions/NewSessionDialog";
 import { SessionRail } from "../features/sessions/SessionRail";
@@ -26,7 +26,7 @@ interface Props {
 /** The signed-in screen: session list on the left, terminals or setup on the right. */
 export function Workspace({ overview, isOffline, onChange }: Props) {
   const [openIds, setOpenIds] = usePersistentState<string[]>("helm-core.open-terminals", [], isStringArray);
-  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = usePersistentState<string | null>("helm-core.focused-terminal", null, isNullableString);
   const [view, setView] = usePersistentState<View>("helm-core.view", overview.profiles.length === 0 ? "agents" : overview.projects.length === 0 ? "setup" : "terminals", isView);
   const [isRailOpen, setIsRailOpen] = usePersistentState("helm-core.rail-open", false, isBoolean);
   const [isLaunching, setIsLaunching] = useState(false);

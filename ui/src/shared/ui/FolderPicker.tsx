@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
-import { isString, isStringArray, usePersistentState } from "../hooks/usePersistentState";
+import { isBoolean, isString, isStringArray, usePersistentState } from "../hooks/usePersistentState";
 import type { FolderListing } from "../api/types";
 
 interface Props {
@@ -25,7 +25,7 @@ export function FolderPicker({ isOpen, title, startPath, places = [], onSelect, 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [target, setTarget] = useState<string | undefined>(undefined);
-  const [showHidden, setShowHidden] = useState(false);
+  const [showHidden, setShowHidden] = usePersistentState("helm-core.picker-hidden", false, isBoolean);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // Where you last browsed and what you picked lately, so the picker opens where you left off.

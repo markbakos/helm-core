@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isNullableString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { GitCommit, GitCommitFile } from "../../shared/api/types";
 import { fetchCommitFiles, undoCommits } from "./gitApi";
@@ -20,7 +21,7 @@ function ago(seconds: number): string {
 
 /** Commits that have not been pushed yet; open one to see its files. */
 export function CommitsPanel({ projectId, commits, selected, onSelect, onChanged }: Props) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = usePersistentState<string | null>(`helm-core.open-commit.${projectId}`, null, isNullableString);
   const [files, setFiles] = useState<GitCommitFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

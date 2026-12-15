@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { forgetPersisted, isNullableString, usePersistentState } from "../../shared/hooks/usePersistentState";
 import { errorMessage } from "../../shared/api/client";
 import type { Project, Script, Session } from "../../shared/api/types";
 import { ScriptEditor } from "./ScriptEditor";
@@ -17,7 +18,14 @@ const NEW_SCRIPT: Script = { id: "", name: "", steps: [] };
 /** The project's commands: start them together, stop them, and edit what they run. */
 export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
   const scripts = project.scripts ?? [];
-  const [editing, setEditing] = useState<string | null>(null); // a script id, or "new"
+  const [wanted, setEditing] = usePersistentState<string | null>(`helm-core.script-editing.${project.id}`, null, isNullableString); // a script id, or "new"
+  const editing = wanted === "new" || scripts.some((s) => s.id === wanted) ? wanted : null;
+  const draftKey = (id: string | null) => `helm-core.script-draft.${project.id}.${id || "new"}`;
+  const closeEditor = () => {
+    forgetPersisted(`${draftKey(editing)}.name`);
+    forgetPersisted(`${draftKey(editing)}.steps`);
+    setEditing(null);
+  };
   const [error, setError] = useState<string | null>(null);
 
   const run = async (action: () => Promise<unknown>) => {
@@ -33,7 +41,7 @@ export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
   const persist = (next: Script[]) =>
     run(async () => {
       await saveScripts(project.id, next);
-      setEditing(null);
+      closeEditor();
     });
 
   return (
@@ -56,8 +64,9 @@ export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
             return (
               <li key={script.id}>
                 <ScriptEditor
+                  draftKey={draftKey(script.id)}
                   initial={script}
-                  onCancel={() => setEditing(null)}
+                  onCancel={closeEditor}
                   onSave={(saved) => void persist(scripts.map((s) => (s.id === script.id ? saved : s)))}
                   onDelete={() => {
                     if (window.confirm(`Delete “${script.name}”?`)) void persist(scripts.filter((s) => s.id !== script.id));
@@ -106,7 +115,7 @@ export function ScriptsPanel({ project, sessions, onShow, onChanged }: Props) {
         })}
         {editing === "new" && (
           <li>
-            <ScriptEditor initial={NEW_SCRIPT} onCancel={() => setEditing(null)} onSave={(saved) => void persist([...scripts, saved])} />
+            <ScriptEditor draftKey={draftKey("new")} initial={NEW_SCRIPT} onCancel={closeEditor} onSave={(saved) => void persist([...scripts, saved])} />
           </li>
         )}
       </ul>

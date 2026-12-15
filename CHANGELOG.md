@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Helm Core remembers where you were: the open view, the chosen project and its Git/Commands tab, and the chosen profile and its tab in Agents survive switching tabs and reloading.
+- Helm Core remembers where you were and what you were doing, across tab switches and reloads: the open view and focused terminal, the chosen project and profile with their tabs, the open diff and commit, ticked files, the amend box, branch search and open folders, a half-written commit message, unsaved command edits, unsaved AGENTS.md/CLAUDE.md edits, the add-project, new-profile, MCP and new-session forms, and whether hidden folders are shown in the picker.
 - In Setup the add-project form is at the top, above the project list.
 
 ## [0.6.1] - 2026-12-15
